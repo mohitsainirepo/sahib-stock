@@ -8,7 +8,9 @@ import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 import 'add_raw_material_screen.dart';
 import 'movement_sheet.dart';
+import 'mrn_screen.dart';
 import 'raw_material_calc_sheet.dart';
+import 'stock_transfer_screen.dart';
 
 class RawMaterialScreen extends StatefulWidget {
   const RawMaterialScreen({super.key});
@@ -19,8 +21,9 @@ class RawMaterialScreen extends StatefulWidget {
 
 class _RawMaterialScreenState extends State<RawMaterialScreen> {
   RawMaterialCategory? _selectedCategory;
+  MovementType? _ledgerFilter;
   String _search = '';
-  bool _showMovementsTab = false;
+  bool _showLedgerTab = false;
 
   void _openAddScreen() {
     Navigator.of(context).push(
@@ -50,13 +53,19 @@ class _RawMaterialScreenState extends State<RawMaterialScreen> {
       return true;
     }).toList();
 
-    final rmMovements = ctrl.movements
+    final rmMovements = ctrl.movements.where((m) {
+      if (m.module != StockModule.rawMaterial) return false;
+      if (_ledgerFilter != null && m.type != _ledgerFilter) return false;
+      return true;
+    }).toList();
+
+    final totalRmLedger = ctrl.movements
         .where((m) => m.module == StockModule.rawMaterial)
-        .toList();
+        .length;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: user.role.canManageMasterData && !_showMovementsTab
+      floatingActionButton: user.role.canManageMasterData && !_showLedgerTab
           ? FloatingActionButton.extended(
               heroTag: 'add_raw_material',
               backgroundColor: pal.rawMaterial,
@@ -86,15 +95,15 @@ class _RawMaterialScreenState extends State<RawMaterialScreen> {
                     ),
                     ButtonSegment(
                       value: true,
-                      icon: const Icon(Icons.swap_vert_rounded, size: 17),
-                      label: Text('In/Out (${rmMovements.length})', maxLines: 1),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 17),
+                      label: Text('Ledger ($totalRmLedger)', maxLines: 1),
                     ),
                   ],
-                  selected: {_showMovementsTab},
+                  selected: {_showLedgerTab},
                   onSelectionChanged: (s) =>
-                      setState(() => _showMovementsTab = s.first),
+                      setState(() => _showLedgerTab = s.first),
                 ),
-                if (!_showMovementsTab) ...[
+                if (!_showLedgerTab) ...[
                   const SizedBox(height: 10),
                   TextField(
                     onChanged: (v) => setState(() => _search = v),
@@ -139,7 +148,8 @@ class _RawMaterialScreenState extends State<RawMaterialScreen> {
                     EmptyState(
                       icon: Icons.science_outlined,
                       title: 'No raw materials found',
-                      subtitle: 'Try another category filter or add a new material.',
+                      subtitle:
+                          'Try another category filter or add a new material.',
                       action: user.role.canManageMasterData
                           ? FilledButton.icon(
                               onPressed: _openAddScreen,
@@ -160,20 +170,53 @@ class _RawMaterialScreenState extends State<RawMaterialScreen> {
                       if (i < items.length - 1) const SizedBox(height: 10),
                     ],
                 ] else ...[
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: FilterChip(
+                            label: const Text('All'),
+                            showCheckmark: false,
+                            selected: _ledgerFilter == null,
+                            onSelected: (_) =>
+                                setState(() => _ledgerFilter = null),
+                          ),
+                        ),
+                        ...MovementType.values.map(
+                          (type) => Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: FilterChip(
+                              label: Text(type.label),
+                              showCheckmark: false,
+                              selected: _ledgerFilter == type,
+                              onSelected: (_) =>
+                                  setState(() => _ledgerFilter = type),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   if (rmMovements.isEmpty)
                     const EmptyState(
-                      icon: Icons.swap_vert_rounded,
-                      title: 'No raw material movements yet',
-                      subtitle: 'Record an Inward or Outward entry from any item card.',
+                      icon: Icons.receipt_long_outlined,
+                      title: 'No ledger entries found',
+                      subtitle:
+                          'MRN receipts, centre transfers, and Issue / Out entries appear here.',
                     )
                   else
                     for (int i = 0; i < rmMovements.length; i++) ...[
-                      _MovementCard(
+                      _LedgerCard(
                         mv: rmMovements[i],
-                        locationName: ctrl.locationName(rmMovements[i].locationId),
+                        locationName:
+                            ctrl.locationName(rmMovements[i].locationId),
                       ),
-                      if (i < rmMovements.length - 1) const SizedBox(height: 10),
+                      if (i < rmMovements.length - 1)
+                        const SizedBox(height: 10),
                     ],
                 ],
               ],
@@ -185,8 +228,8 @@ class _RawMaterialScreenState extends State<RawMaterialScreen> {
   }
 }
 
-class _MovementCard extends StatelessWidget {
-  const _MovementCard({required this.mv, required this.locationName});
+class _LedgerCard extends StatelessWidget {
+  const _LedgerCard({required this.mv, required this.locationName});
 
   final StockMovement mv;
   final String locationName;
@@ -194,45 +237,101 @@ class _MovementCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = context.palette;
-    final isIn = mv.type == MovementType.inward;
+    final isHold = mv.type == MovementType.mrn && mv.qcStatus == MrnQcStatus.qcHold;
+    final (IconData icon, Color bg, Color fg, String sign) = switch (mv.type) {
+      MovementType.mrn => (
+          Icons.receipt_long_outlined,
+          isHold ? pal.warningSoft : pal.successSoft,
+          isHold ? pal.warning : pal.success,
+          isHold ? '' : '+',
+        ),
+      MovementType.transferIn => (
+          Icons.call_received_rounded,
+          pal.primarySoft,
+          pal.primary,
+          '+',
+        ),
+      MovementType.transferOut => (
+          Icons.call_made_rounded,
+          pal.primarySoft,
+          pal.primary,
+          '-',
+        ),
+      MovementType.outward => (
+          Icons.north_east_rounded,
+          pal.dangerSoft,
+          pal.danger,
+          '-',
+        ),
+    };
 
     return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        leading: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: isIn ? pal.successSoft : pal.dangerSoft,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(
-            isIn ? Icons.south_west_rounded : Icons.north_east_rounded,
-            size: 19,
-            color: isIn ? pal.success : pal.danger,
-          ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                StatusBadge(
+                  label: isHold ? 'MRN · QC Hold' : mv.type.label,
+                  backgroundColor: bg,
+                  textColor: fg,
+                  icon: icon,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    mv.referenceNo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: pal.textMuted,
+                    ),
+                  ),
+                ),
+                Text(
+                  '$sign${SahibFormat.qty(mv.quantity, unit: mv.unit)}',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              mv.itemName,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+                color: pal.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              '${mv.partyOrTarget} · Batch ${mv.batchNo}'
+              '${mv.invoiceNo != null ? ' · Inv ${mv.invoiceNo}' : ''}'
+              '${mv.vehicleNo != null ? ' · ${mv.vehicleNo}' : ''}',
+              style: TextStyle(fontSize: 12, color: pal.textSecondary),
+            ),
+            if (mv.notes.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                mv.notes,
+                style: TextStyle(fontSize: 12, color: pal.textSecondary),
+              ),
+            ],
+            const SizedBox(height: 6),
+            Text(
+              '$locationName · ${mv.createdByName} · ${SahibFormat.dateTime(mv.createdAt)}',
+              style: TextStyle(fontSize: 11, color: pal.textMuted),
+            ),
+          ],
         ),
-        title: Text(
-          '${mv.itemName} (${isIn ? '+' : '-'}${SahibFormat.qty(mv.quantity, unit: mv.unit)})',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: pal.textPrimary,
-          ),
-        ),
-        subtitle: Text(
-          '${mv.referenceNo} · ${mv.partyOrTarget}\n$locationName · ${mv.createdByName} · ${SahibFormat.dateTime(mv.createdAt)}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 11.5,
-            color: pal.textSecondary,
-            height: 1.35,
-          ),
-        ),
-        isThreeLine: true,
       ),
     );
   }
@@ -461,14 +560,67 @@ class _RawMaterialCard extends StatelessWidget {
             ),
             if (canMove || canCount) ...[
               const SizedBox(height: 11),
+              if (canMove) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: pal.success,
+                          side: BorderSide(
+                            color: pal.success.withValues(alpha: 0.45),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 38),
+                        ),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                MrnScreen.rawMaterial(rawMaterial: item),
+                          ),
+                        ),
+                        icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                        label: const Text('MRN', maxLines: 1),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: pal.primary,
+                          side: BorderSide(
+                            color: pal.primary.withValues(alpha: 0.45),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 38),
+                        ),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => StockTransferScreen.rawMaterial(
+                              rawMaterial: item,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Icons.compare_arrows_rounded, size: 16),
+                        label: const Text('Transfer', maxLines: 1),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
               Row(
                 children: [
                   if (canMove) ...[
                     Expanded(
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
+                          foregroundColor: pal.danger,
+                          side: BorderSide(
+                            color: pal.danger.withValues(alpha: 0.45),
+                          ),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 40),
+                          minimumSize: const Size(0, 38),
                         ),
                         onPressed: () {
                           showModalBottomSheet<void>(
@@ -476,24 +628,22 @@ class _RawMaterialCard extends StatelessWidget {
                             isScrollControlled: true,
                             useSafeArea: true,
                             showDragHandle: true,
-                            builder: (_) => MovementEntrySheet(
+                            builder: (_) => IssueOutSheet(
                               module: StockModule.rawMaterial,
                               itemName: item.name,
                               unit: item.unit,
                               currentStock: item.systemStock,
                               defaultBatchNo: item.batchNo,
-                              initialType: MovementType.inward,
+                              defaultRefNo: ctrl.nextIssueNumber(),
                               onSubmit: ({
-                                required type,
                                 required quantity,
                                 required partyOrTarget,
                                 required referenceNo,
                                 required batchNo,
                                 required notes,
                               }) =>
-                                  ctrl.recordRawMaterialMovement(
+                                  ctrl.recordRawMaterialOutward(
                                 item: item,
-                                type: type,
                                 quantity: quantity,
                                 partyOrTarget: partyOrTarget,
                                 referenceNo: referenceNo,
@@ -503,12 +653,8 @@ class _RawMaterialCard extends StatelessWidget {
                             ),
                           );
                         },
-                        icon: const Icon(Icons.swap_vert_rounded, size: 17),
-                        label: const Text(
-                          'In / Out',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        icon: const Icon(Icons.north_east_rounded, size: 16),
+                        label: const Text('Issue / Out', maxLines: 1),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -518,7 +664,7 @@ class _RawMaterialCard extends StatelessWidget {
                       child: FilledButton.icon(
                         style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 40),
+                          minimumSize: const Size(0, 38),
                         ),
                         onPressed: () {
                           showModalBottomSheet<void>(
@@ -529,12 +675,8 @@ class _RawMaterialCard extends StatelessWidget {
                             builder: (_) => RawMaterialCalcSheet(item: item),
                           );
                         },
-                        icon: const Icon(Icons.calculate_outlined, size: 17),
-                        label: const Text(
-                          'Count',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        icon: const Icon(Icons.calculate_outlined, size: 16),
+                        label: const Text('Count', maxLines: 1),
                       ),
                     ),
                 ],

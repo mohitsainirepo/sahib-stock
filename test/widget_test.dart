@@ -5,6 +5,8 @@ import 'package:sahib_stock/core/services/app_updater_service.dart';
 import 'package:sahib_stock/core/utils/responsive.dart';
 import 'package:sahib_stock/core/utils/stock_calculator.dart';
 import 'package:sahib_stock/models/app_models.dart';
+import 'package:sahib_stock/models/enums.dart';
+import 'package:sahib_stock/state/sahib_controller.dart';
 
 void main() {
   group('StockCalculator', () {
@@ -157,6 +159,88 @@ void main() {
     expect(bottomRect.top, greaterThan(400));
   });
 
+  group('MRN & Stock Transfer', () {
+    test('MRN Accepted adds stock while QC Hold preserves book stock', () {
+      final ctrl = SahibController();
+      expect(
+        ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
+        isNull,
+      );
+      final item = ctrl.rawMaterials.first;
+      final start = item.systemStock;
+
+      expect(
+        ctrl.recordRawMaterialMrn(
+          item: item,
+          quantity: 100,
+          mrnNo: 'MRN-TEST-1',
+          supplierName: 'Test Supplier',
+          invoiceNo: 'INV-1',
+          vehicleNo: '',
+          batchNo: 'B-1',
+          qcStatus: MrnQcStatus.qcHold,
+          notes: 'Awaiting lab test',
+        ),
+        isNull,
+      );
+      expect(
+        ctrl.rawMaterials.firstWhere((e) => e.id == item.id).systemStock,
+        start,
+      );
+
+      expect(
+        ctrl.recordRawMaterialMrn(
+          item: item,
+          quantity: 150,
+          mrnNo: 'MRN-TEST-2',
+          supplierName: 'Test Supplier',
+          invoiceNo: 'INV-2',
+          vehicleNo: '',
+          batchNo: 'B-2',
+          qcStatus: MrnQcStatus.accepted,
+          notes: 'Passed QC',
+        ),
+        isNull,
+      );
+      expect(
+        ctrl.rawMaterials.firstWhere((e) => e.id == item.id).systemStock,
+        start + 150,
+      );
+    });
+
+    test('Stock Transfer deducts source and creates/adds at destination', () {
+      final ctrl = SahibController();
+      expect(
+        ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
+        isNull,
+      );
+      final src = ctrl.rawMaterials.firstWhere((e) => e.id == 'rm_01');
+      final srcStart = src.systemStock;
+      const dstLoc = 'loc_bti';
+
+      expect(
+        ctrl.transferRawMaterial(
+          sourceItem: src,
+          destinationLocationId: dstLoc,
+          quantity: 250,
+          transferNo: 'TRF-TEST-1',
+          vehicleNo: 'PB-10-AA-1111',
+          batchNo: src.batchNo,
+          notes: 'Inter-godown transfer',
+        ),
+        isNull,
+      );
+
+      expect(
+        ctrl.rawMaterials.firstWhere((e) => e.id == src.id).systemStock,
+        srcStart - 250,
+      );
+      final dst = ctrl.findRawMaterialByCodeAt(src.code, dstLoc);
+      expect(dst, isNotNull);
+      expect(dst!.systemStock, 250);
+    });
+  });
+
   testWidgets('Full mobile Android audit (360x800) across all screens & sheets',
       (tester) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -207,14 +291,30 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    // 4. Raw Material tab + Movement sheet + Calculator sheet
+    // 4. Raw Material tab -> MRN, Transfer, Issue / Out sheet, Count sheet
     await tester.tap(find.byIcon(Icons.science_outlined).last);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('In / Out').first);
+    await tester.tap(find.text('MRN').first);
     await tester.pumpAndSettle();
-    expect(find.text('Record Inward'), findsOneWidget);
+    expect(find.text('Material Receipt Note'), findsOneWidget);
+    expect(find.text('Post MRN'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Transfer').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Stock Transfer'), findsOneWidget);
+    expect(find.text('Confirm Transfer'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Issue / Out').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Issue Stock'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();

@@ -9,6 +9,8 @@ import '../widgets/common_widgets.dart';
 import 'add_bulk_item_screen.dart';
 import 'bulk_calc_sheet.dart';
 import 'movement_sheet.dart';
+import 'mrn_screen.dart';
+import 'stock_transfer_screen.dart';
 
 class BulkScreen extends StatefulWidget {
   const BulkScreen({super.key});
@@ -19,8 +21,9 @@ class BulkScreen extends StatefulWidget {
 
 class _BulkScreenState extends State<BulkScreen> {
   BulkContainerType? _selectedContainer;
+  MovementType? _ledgerFilter;
   String _search = '';
-  bool _showMovementsTab = false;
+  bool _showLedgerTab = false;
 
   void _openAddScreen() {
     Navigator.of(context).push(
@@ -50,12 +53,18 @@ class _BulkScreenState extends State<BulkScreen> {
       return true;
     }).toList();
 
-    final bulkMovements =
-        ctrl.movements.where((m) => m.module == StockModule.bulk).toList();
+    final bulkMovements = ctrl.movements.where((m) {
+      if (m.module != StockModule.bulk) return false;
+      if (_ledgerFilter != null && m.type != _ledgerFilter) return false;
+      return true;
+    }).toList();
+
+    final totalBulkLedger =
+        ctrl.movements.where((m) => m.module == StockModule.bulk).length;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: user.role.canManageMasterData && !_showMovementsTab
+      floatingActionButton: user.role.canManageMasterData && !_showLedgerTab
           ? FloatingActionButton.extended(
               heroTag: 'add_bulk_item',
               backgroundColor: pal.bulk,
@@ -85,15 +94,15 @@ class _BulkScreenState extends State<BulkScreen> {
                     ),
                     ButtonSegment(
                       value: true,
-                      icon: const Icon(Icons.swap_vert_rounded, size: 17),
-                      label: Text('In/Out (${bulkMovements.length})', maxLines: 1),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 17),
+                      label: Text('Ledger ($totalBulkLedger)', maxLines: 1),
                     ),
                   ],
-                  selected: {_showMovementsTab},
+                  selected: {_showLedgerTab},
                   onSelectionChanged: (s) =>
-                      setState(() => _showMovementsTab = s.first),
+                      setState(() => _showLedgerTab = s.first),
                 ),
-                if (!_showMovementsTab) ...[
+                if (!_showLedgerTab) ...[
                   const SizedBox(height: 10),
                   TextField(
                     onChanged: (v) => setState(() => _search = v),
@@ -140,7 +149,8 @@ class _BulkScreenState extends State<BulkScreen> {
                     EmptyState(
                       icon: Icons.propane_tank_outlined,
                       title: 'No bulk tanks or items found',
-                      subtitle: 'Try another container filter or add a new tank.',
+                      subtitle:
+                          'Try another container filter or add a new tank.',
                       action: user.role.canManageMasterData
                           ? FilledButton.icon(
                               style: FilledButton.styleFrom(
@@ -165,16 +175,49 @@ class _BulkScreenState extends State<BulkScreen> {
                       if (i < items.length - 1) const SizedBox(height: 10),
                     ],
                 ] else ...[
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: FilterChip(
+                            label: const Text('All'),
+                            showCheckmark: false,
+                            selected: _ledgerFilter == null,
+                            selectedColor: pal.bulkSoft,
+                            onSelected: (_) =>
+                                setState(() => _ledgerFilter = null),
+                          ),
+                        ),
+                        ...MovementType.values.map(
+                          (type) => Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: FilterChip(
+                              label: Text(type.label),
+                              showCheckmark: false,
+                              selected: _ledgerFilter == type,
+                              selectedColor: pal.bulkSoft,
+                              onSelected: (_) =>
+                                  setState(() => _ledgerFilter = type),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   if (bulkMovements.isEmpty)
                     const EmptyState(
-                      icon: Icons.swap_vert_rounded,
-                      title: 'No bulk movements yet',
-                      subtitle: 'Record an Inward or Outward entry from any tank card.',
+                      icon: Icons.receipt_long_outlined,
+                      title: 'No bulk ledger entries found',
+                      subtitle:
+                          'MRN receipts, centre transfers, and Issue / Out entries appear here.',
                     )
                   else
                     for (int i = 0; i < bulkMovements.length; i++) ...[
-                      _BulkMovementCard(
+                      _BulkLedgerCard(
                         mv: bulkMovements[i],
                         locationName:
                             ctrl.locationName(bulkMovements[i].locationId),
@@ -192,8 +235,8 @@ class _BulkScreenState extends State<BulkScreen> {
   }
 }
 
-class _BulkMovementCard extends StatelessWidget {
-  const _BulkMovementCard({required this.mv, required this.locationName});
+class _BulkLedgerCard extends StatelessWidget {
+  const _BulkLedgerCard({required this.mv, required this.locationName});
 
   final StockMovement mv;
   final String locationName;
@@ -201,45 +244,101 @@ class _BulkMovementCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = context.palette;
-    final isIn = mv.type == MovementType.inward;
+    final isHold = mv.type == MovementType.mrn && mv.qcStatus == MrnQcStatus.qcHold;
+    final (IconData icon, Color bg, Color fg, String sign) = switch (mv.type) {
+      MovementType.mrn => (
+          Icons.receipt_long_outlined,
+          isHold ? pal.warningSoft : pal.successSoft,
+          isHold ? pal.warning : pal.success,
+          isHold ? '' : '+',
+        ),
+      MovementType.transferIn => (
+          Icons.call_received_rounded,
+          pal.bulkSoft,
+          pal.bulk,
+          '+',
+        ),
+      MovementType.transferOut => (
+          Icons.call_made_rounded,
+          pal.bulkSoft,
+          pal.bulk,
+          '-',
+        ),
+      MovementType.outward => (
+          Icons.north_east_rounded,
+          pal.dangerSoft,
+          pal.danger,
+          '-',
+        ),
+    };
 
     return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        leading: Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: isIn ? pal.successSoft : pal.dangerSoft,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Icon(
-            isIn ? Icons.south_west_rounded : Icons.north_east_rounded,
-            size: 19,
-            color: isIn ? pal.success : pal.danger,
-          ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                StatusBadge(
+                  label: isHold ? 'MRN · QC Hold' : mv.type.label,
+                  backgroundColor: bg,
+                  textColor: fg,
+                  icon: icon,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    mv.referenceNo,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: pal.textMuted,
+                    ),
+                  ),
+                ),
+                Text(
+                  '$sign${SahibFormat.qty(mv.quantity, unit: mv.unit)}',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              mv.itemName,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+                color: pal.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              '${mv.partyOrTarget} · Batch ${mv.batchNo}'
+              '${mv.invoiceNo != null ? ' · Inv ${mv.invoiceNo}' : ''}'
+              '${mv.vehicleNo != null ? ' · ${mv.vehicleNo}' : ''}',
+              style: TextStyle(fontSize: 12, color: pal.textSecondary),
+            ),
+            if (mv.notes.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(
+                mv.notes,
+                style: TextStyle(fontSize: 12, color: pal.textSecondary),
+              ),
+            ],
+            const SizedBox(height: 6),
+            Text(
+              '$locationName · ${mv.createdByName} · ${SahibFormat.dateTime(mv.createdAt)}',
+              style: TextStyle(fontSize: 11, color: pal.textMuted),
+            ),
+          ],
         ),
-        title: Text(
-          '${mv.itemName} (${isIn ? '+' : '-'}${SahibFormat.qty(mv.quantity, unit: mv.unit)})',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: pal.textPrimary,
-          ),
-        ),
-        subtitle: Text(
-          '${mv.referenceNo} · ${mv.partyOrTarget}\n$locationName · ${mv.createdByName} · ${SahibFormat.dateTime(mv.createdAt)}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 11.5,
-            color: pal.textSecondary,
-            height: 1.35,
-          ),
-        ),
-        isThreeLine: true,
       ),
     );
   }
@@ -489,14 +588,65 @@ class _BulkCard extends StatelessWidget {
             ),
             if (canMove || canCount) ...[
               const SizedBox(height: 11),
+              if (canMove) ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: pal.success,
+                          side: BorderSide(
+                            color: pal.success.withValues(alpha: 0.45),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 38),
+                        ),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => MrnScreen.bulk(bulkItem: item),
+                          ),
+                        ),
+                        icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                        label: const Text('MRN', maxLines: 1),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: pal.bulk,
+                          side: BorderSide(
+                            color: pal.bulk.withValues(alpha: 0.45),
+                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 38),
+                        ),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                StockTransferScreen.bulk(bulkItem: item),
+                          ),
+                        ),
+                        icon: const Icon(Icons.compare_arrows_rounded, size: 16),
+                        label: const Text('Transfer', maxLines: 1),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+              ],
               Row(
                 children: [
                   if (canMove) ...[
                     Expanded(
                       child: OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
+                          foregroundColor: pal.danger,
+                          side: BorderSide(
+                            color: pal.danger.withValues(alpha: 0.45),
+                          ),
                           padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 40),
+                          minimumSize: const Size(0, 38),
                         ),
                         onPressed: () {
                           showModalBottomSheet<void>(
@@ -504,24 +654,22 @@ class _BulkCard extends StatelessWidget {
                             isScrollControlled: true,
                             useSafeArea: true,
                             showDragHandle: true,
-                            builder: (_) => MovementEntrySheet(
+                            builder: (_) => IssueOutSheet(
                               module: StockModule.bulk,
                               itemName: item.name,
                               unit: item.unit,
                               currentStock: item.systemStock,
                               defaultBatchNo: item.batchNo,
-                              initialType: MovementType.inward,
+                              defaultRefNo: ctrl.nextIssueNumber(),
                               onSubmit: ({
-                                required type,
                                 required quantity,
                                 required partyOrTarget,
                                 required referenceNo,
                                 required batchNo,
                                 required notes,
                               }) =>
-                                  ctrl.recordBulkMovement(
+                                  ctrl.recordBulkOutward(
                                 item: item,
-                                type: type,
                                 quantity: quantity,
                                 partyOrTarget: partyOrTarget,
                                 referenceNo: referenceNo,
@@ -531,12 +679,8 @@ class _BulkCard extends StatelessWidget {
                             ),
                           );
                         },
-                        icon: const Icon(Icons.swap_vert_rounded, size: 17),
-                        label: const Text(
-                          'In / Out',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        icon: const Icon(Icons.north_east_rounded, size: 16),
+                        label: const Text('Issue / Out', maxLines: 1),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -548,7 +692,7 @@ class _BulkCard extends StatelessWidget {
                           backgroundColor: pal.bulk,
                           foregroundColor: pal.onBulk,
                           padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 40),
+                          minimumSize: const Size(0, 38),
                         ),
                         onPressed: () {
                           showModalBottomSheet<void>(
@@ -559,12 +703,8 @@ class _BulkCard extends StatelessWidget {
                             builder: (_) => BulkCalcSheet(item: item),
                           );
                         },
-                        icon: const Icon(Icons.straighten_rounded, size: 17),
-                        label: const Text(
-                          'Dip / Count',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        icon: const Icon(Icons.straighten_rounded, size: 16),
+                        label: const Text('Dip / Count', maxLines: 1),
                       ),
                     ),
                 ],

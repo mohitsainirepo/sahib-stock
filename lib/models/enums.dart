@@ -1,7 +1,7 @@
 enum UserRole {
   admin('Admin', 'Full access, manage users, approve all'),
   manager('Manager', 'Manage stock, start counts, approve variances'),
-  storekeeper('Storekeeper', 'Inward/outward & physical counts (assigned locations)'),
+  storekeeper('Storekeeper', 'MRN, transfers, issue out & counts (assigned centres)'),
   auditor('Auditor', 'Read-only access to stock & audit logs');
 
   const UserRole(this.label, this.description);
@@ -50,11 +50,24 @@ enum BulkContainerType {
 }
 
 enum MovementType {
-  inward('Inward'),
-  outward('Outward');
+  mrn('MRN'),
+  transferOut('Transfer Out'),
+  transferIn('Transfer In'),
+  outward('Issue / Out');
 
   const MovementType(this.label);
   final String label;
+
+  bool get isAddition => this == mrn || this == transferIn;
+}
+
+enum MrnQcStatus {
+  accepted('Accepted', 'Added to live stock immediately'),
+  qcHold('QC Hold', 'Logged only — stock updates after QC release');
+
+  const MrnQcStatus(this.label, this.description);
+  final String label;
+  final String description;
 }
 
 enum ApprovalStatus {

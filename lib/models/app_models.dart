@@ -233,6 +233,10 @@ class StockMovement {
     required this.createdByName,
     required this.createdByRole,
     required this.createdAt,
+    this.invoiceNo,
+    this.vehicleNo,
+    this.qcStatus,
+    this.counterpartLocationId,
   });
 
   final String id;
@@ -250,6 +254,10 @@ class StockMovement {
   final String createdByName;
   final String createdByRole;
   final DateTime createdAt;
+  final String? invoiceNo;
+  final String? vehicleNo;
+  final MrnQcStatus? qcStatus;
+  final String? counterpartLocationId;
 }
 
 class ApprovalRequest {

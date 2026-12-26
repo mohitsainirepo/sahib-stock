@@ -330,49 +330,83 @@ class SahibController extends ChangeNotifier {
     );
   }
 
-  String? recordRawMaterialMovement({
+  String nextMrnNumber() => 'MRN-${DateTime.now().year}-${420 + _movements.length}';
+  String nextTransferNumber() =>
+      'TRF-${DateTime.now().year}-${101 + _movements.length}';
+  String nextIssueNumber() =>
+      'ISS-${DateTime.now().year}-${905 + _movements.length}';
+
+  RawMaterialItem? findRawMaterialByCodeAt(String code, String locationId) {
+    final normalized = code.trim().toUpperCase();
+    for (final item in _rawMaterials) {
+      if (item.code.toUpperCase() == normalized &&
+          item.locationId == locationId) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  BulkItem? findBulkByCodeAt(String code, String locationId) {
+    final normalized = code.trim().toUpperCase();
+    for (final item in _bulkItems) {
+      if (item.code.toUpperCase() == normalized &&
+          item.locationId == locationId) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  /// Record a Material Receipt Note (MRN) for Raw Material.
+  String? recordRawMaterialMrn({
     required RawMaterialItem item,
-    required MovementType type,
     required double quantity,
-    required String partyOrTarget,
-    required String referenceNo,
+    required String mrnNo,
+    required String supplierName,
+    required String invoiceNo,
+    required String vehicleNo,
     required String batchNo,
+    required MrnQcStatus qcStatus,
     required String notes,
   }) {
     final user = _currentUser;
     if (user == null || !user.role.canRecordMovement) {
-      return 'Your role cannot record stock movements.';
+      return 'Your role cannot record MRNs.';
     }
-    if (quantity <= 0) return 'Quantity must be greater than zero.';
+    if (quantity <= 0) return 'Received quantity must be greater than zero.';
 
     final idx = _rawMaterials.indexWhere((e) => e.id == item.id);
     if (idx == -1) return 'Raw material item not found.';
 
     final before = _rawMaterials[idx].systemStock;
-    final after =
-        type == MovementType.inward ? before + quantity : before - quantity;
-    if (after < 0) {
-      return 'Insufficient stock. Available: ${SahibFormat.qty(before, unit: item.unit)}.';
+    final after = qcStatus == MrnQcStatus.accepted ? before + quantity : before;
+
+    if (qcStatus == MrnQcStatus.accepted) {
+      _rawMaterials[idx] = _rawMaterials[idx].copyWith(
+        systemStock: after,
+        batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
+      );
     }
 
-    _rawMaterials[idx] = _rawMaterials[idx].copyWith(
-      systemStock: after,
-      batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
-    );
-
+    final ref = mrnNo.trim().isEmpty ? nextMrnNumber() : mrnNo.trim();
     _movements.insert(
       0,
       StockMovement(
         id: _nextId('mv'),
         module: StockModule.rawMaterial,
-        type: type,
+        type: MovementType.mrn,
         locationId: item.locationId,
         itemId: item.id,
         itemName: item.name,
         quantity: quantity,
         unit: item.unit,
-        partyOrTarget: partyOrTarget.trim().isEmpty ? '-' : partyOrTarget.trim(),
-        referenceNo: referenceNo.trim().isEmpty ? '-' : referenceNo.trim(),
+        partyOrTarget:
+            supplierName.trim().isEmpty ? item.supplier : supplierName.trim(),
+        referenceNo: ref,
+        invoiceNo: invoiceNo.trim().isEmpty ? null : invoiceNo.trim(),
+        vehicleNo: vehicleNo.trim().isEmpty ? null : vehicleNo.trim(),
+        qcStatus: qcStatus,
         batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
         notes: notes.trim(),
         createdByName: user.name,
@@ -384,60 +418,67 @@ class SahibController extends ChangeNotifier {
     _appendAudit(
       module: StockModule.rawMaterial,
       locationId: item.locationId,
-      action: type == MovementType.inward ? 'RM_INWARD' : 'RM_OUTWARD',
+      action: qcStatus == MrnQcStatus.accepted ? 'RM_MRN_ACCEPTED' : 'RM_MRN_HOLD',
       targetName: item.name,
       beforeValue: SahibFormat.qty(before, unit: item.unit),
-      afterValue: SahibFormat.qty(after, unit: item.unit),
+      afterValue: qcStatus == MrnQcStatus.accepted
+          ? SahibFormat.qty(after, unit: item.unit)
+          : '${SahibFormat.qty(before, unit: item.unit)} (QC Hold: +${SahibFormat.qty(quantity, unit: item.unit)})',
       reason:
-          '${referenceNo.isEmpty ? type.label : referenceNo} · $partyOrTarget${notes.isEmpty ? '' : ' ($notes)'}',
+          '$ref · ${supplierName.trim().isEmpty ? item.supplier : supplierName.trim()}${invoiceNo.trim().isEmpty ? '' : ' · Inv ${invoiceNo.trim()}'}${notes.trim().isEmpty ? '' : ' (${notes.trim()})'}',
     );
     notifyListeners();
     return null;
   }
 
-  String? recordBulkMovement({
+  /// Record a Material Receipt Note (MRN) for Bulk Stock.
+  String? recordBulkMrn({
     required BulkItem item,
-    required MovementType type,
     required double quantity,
-    required String partyOrTarget,
-    required String referenceNo,
+    required String mrnNo,
+    required String supplierName,
+    required String invoiceNo,
+    required String vehicleNo,
     required String batchNo,
+    required MrnQcStatus qcStatus,
     required String notes,
   }) {
     final user = _currentUser;
     if (user == null || !user.role.canRecordMovement) {
-      return 'Your role cannot record bulk movements.';
+      return 'Your role cannot record bulk MRNs.';
     }
-    if (quantity <= 0) return 'Quantity must be greater than zero.';
+    if (quantity <= 0) return 'Received quantity must be greater than zero.';
 
     final idx = _bulkItems.indexWhere((e) => e.id == item.id);
     if (idx == -1) return 'Bulk item not found.';
 
     final before = _bulkItems[idx].systemStock;
-    final after =
-        type == MovementType.inward ? before + quantity : before - quantity;
-    if (after < 0) {
-      return 'Insufficient bulk stock. Available: ${SahibFormat.qty(before, unit: item.unit)}.';
+    final after = qcStatus == MrnQcStatus.accepted ? before + quantity : before;
+
+    if (qcStatus == MrnQcStatus.accepted) {
+      _bulkItems[idx] = _bulkItems[idx].copyWith(
+        systemStock: after,
+        batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
+      );
     }
 
-    _bulkItems[idx] = _bulkItems[idx].copyWith(
-      systemStock: after,
-      batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
-    );
-
+    final ref = mrnNo.trim().isEmpty ? nextMrnNumber() : mrnNo.trim();
     _movements.insert(
       0,
       StockMovement(
         id: _nextId('mv'),
         module: StockModule.bulk,
-        type: type,
+        type: MovementType.mrn,
         locationId: item.locationId,
         itemId: item.id,
         itemName: item.name,
         quantity: quantity,
         unit: item.unit,
-        partyOrTarget: partyOrTarget.trim().isEmpty ? '-' : partyOrTarget.trim(),
-        referenceNo: referenceNo.trim().isEmpty ? '-' : referenceNo.trim(),
+        partyOrTarget: supplierName.trim().isEmpty ? '-' : supplierName.trim(),
+        referenceNo: ref,
+        invoiceNo: invoiceNo.trim().isEmpty ? null : invoiceNo.trim(),
+        vehicleNo: vehicleNo.trim().isEmpty ? null : vehicleNo.trim(),
+        qcStatus: qcStatus,
         batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
         notes: notes.trim(),
         createdByName: user.name,
@@ -449,12 +490,440 @@ class SahibController extends ChangeNotifier {
     _appendAudit(
       module: StockModule.bulk,
       locationId: item.locationId,
-      action: type == MovementType.inward ? 'BULK_INWARD' : 'BULK_OUTWARD',
+      action: qcStatus == MrnQcStatus.accepted
+          ? 'BULK_MRN_ACCEPTED'
+          : 'BULK_MRN_HOLD',
+      targetName: item.name,
+      beforeValue: SahibFormat.qty(before, unit: item.unit),
+      afterValue: qcStatus == MrnQcStatus.accepted
+          ? SahibFormat.qty(after, unit: item.unit)
+          : '${SahibFormat.qty(before, unit: item.unit)} (QC Hold: +${SahibFormat.qty(quantity, unit: item.unit)})',
+      reason:
+          '$ref · $supplierName${invoiceNo.trim().isEmpty ? '' : ' · Inv ${invoiceNo.trim()}'}${notes.trim().isEmpty ? '' : ' (${notes.trim()})'}',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  /// Record Issue / Outward consumption for Raw Material.
+  String? recordRawMaterialOutward({
+    required RawMaterialItem item,
+    required double quantity,
+    required String partyOrTarget,
+    required String referenceNo,
+    required String batchNo,
+    required String notes,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canRecordMovement) {
+      return 'Your role cannot issue stock.';
+    }
+    if (quantity <= 0) return 'Quantity must be greater than zero.';
+
+    final idx = _rawMaterials.indexWhere((e) => e.id == item.id);
+    if (idx == -1) return 'Raw material item not found.';
+
+    final before = _rawMaterials[idx].systemStock;
+    final after = before - quantity;
+    if (after < 0) {
+      return 'Insufficient stock. Available: ${SahibFormat.qty(before, unit: item.unit)}.';
+    }
+
+    _rawMaterials[idx] = _rawMaterials[idx].copyWith(
+      systemStock: after,
+      batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
+    );
+
+    final ref = referenceNo.trim().isEmpty ? nextIssueNumber() : referenceNo.trim();
+    _movements.insert(
+      0,
+      StockMovement(
+        id: _nextId('mv'),
+        module: StockModule.rawMaterial,
+        type: MovementType.outward,
+        locationId: item.locationId,
+        itemId: item.id,
+        itemName: item.name,
+        quantity: quantity,
+        unit: item.unit,
+        partyOrTarget: partyOrTarget.trim().isEmpty ? '-' : partyOrTarget.trim(),
+        referenceNo: ref,
+        batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
+        notes: notes.trim(),
+        createdByName: user.name,
+        createdByRole: user.role.label,
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    _appendAudit(
+      module: StockModule.rawMaterial,
+      locationId: item.locationId,
+      action: 'RM_ISSUED_OUT',
       targetName: item.name,
       beforeValue: SahibFormat.qty(before, unit: item.unit),
       afterValue: SahibFormat.qty(after, unit: item.unit),
-      reason:
-          '${referenceNo.isEmpty ? type.label : referenceNo} · $partyOrTarget${notes.isEmpty ? '' : ' ($notes)'}',
+      reason: '$ref · $partyOrTarget${notes.isEmpty ? '' : ' ($notes)'}',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  /// Record Issue / Outward consumption for Bulk Stock.
+  String? recordBulkOutward({
+    required BulkItem item,
+    required double quantity,
+    required String partyOrTarget,
+    required String referenceNo,
+    required String batchNo,
+    required String notes,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canRecordMovement) {
+      return 'Your role cannot issue bulk stock.';
+    }
+    if (quantity <= 0) return 'Quantity must be greater than zero.';
+
+    final idx = _bulkItems.indexWhere((e) => e.id == item.id);
+    if (idx == -1) return 'Bulk item not found.';
+
+    final before = _bulkItems[idx].systemStock;
+    final after = before - quantity;
+    if (after < 0) {
+      return 'Insufficient bulk stock. Available: ${SahibFormat.qty(before, unit: item.unit)}.';
+    }
+
+    _bulkItems[idx] = _bulkItems[idx].copyWith(
+      systemStock: after,
+      batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
+    );
+
+    final ref = referenceNo.trim().isEmpty ? nextIssueNumber() : referenceNo.trim();
+    _movements.insert(
+      0,
+      StockMovement(
+        id: _nextId('mv'),
+        module: StockModule.bulk,
+        type: MovementType.outward,
+        locationId: item.locationId,
+        itemId: item.id,
+        itemName: item.name,
+        quantity: quantity,
+        unit: item.unit,
+        partyOrTarget: partyOrTarget.trim().isEmpty ? '-' : partyOrTarget.trim(),
+        referenceNo: ref,
+        batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
+        notes: notes.trim(),
+        createdByName: user.name,
+        createdByRole: user.role.label,
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    _appendAudit(
+      module: StockModule.bulk,
+      locationId: item.locationId,
+      action: 'BULK_ISSUED_OUT',
+      targetName: item.name,
+      beforeValue: SahibFormat.qty(before, unit: item.unit),
+      afterValue: SahibFormat.qty(after, unit: item.unit),
+      reason: '$ref · $partyOrTarget${notes.isEmpty ? '' : ' ($notes)'}',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  /// Atomically transfers Raw Material stock from its current centre to [destinationLocationId].
+  String? transferRawMaterial({
+    required RawMaterialItem sourceItem,
+    required String destinationLocationId,
+    required double quantity,
+    required String transferNo,
+    required String vehicleNo,
+    required String batchNo,
+    required String notes,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canRecordMovement) {
+      return 'Your role cannot transfer stock.';
+    }
+    if (destinationLocationId == sourceItem.locationId) {
+      return 'Destination centre must be different from the source centre.';
+    }
+    if (quantity <= 0) return 'Transfer quantity must be greater than zero.';
+
+    final srcIdx = _rawMaterials.indexWhere((e) => e.id == sourceItem.id);
+    if (srcIdx == -1) return 'Source raw material not found.';
+
+    final srcBefore = _rawMaterials[srcIdx].systemStock;
+    if (quantity > srcBefore) {
+      return 'Insufficient stock. Available: ${SahibFormat.qty(srcBefore, unit: sourceItem.unit)}.';
+    }
+
+    final srcAfter = srcBefore - quantity;
+    final usedBatch =
+        batchNo.trim().isEmpty ? sourceItem.batchNo : batchNo.trim();
+    final ref =
+        transferNo.trim().isEmpty ? nextTransferNumber() : transferNo.trim();
+    final now = DateTime.now();
+
+    _rawMaterials[srcIdx] = _rawMaterials[srcIdx].copyWith(systemStock: srcAfter);
+
+    // Match existing item by code at destination, otherwise auto-create it.
+    final dstIdx = _rawMaterials.indexWhere(
+      (e) =>
+          e.code.toUpperCase() == sourceItem.code.toUpperCase() &&
+          e.locationId == destinationLocationId,
+    );
+    late final String dstItemId;
+    late final double dstBefore;
+    late final double dstAfter;
+    if (dstIdx != -1) {
+      dstBefore = _rawMaterials[dstIdx].systemStock;
+      dstAfter = dstBefore + quantity;
+      dstItemId = _rawMaterials[dstIdx].id;
+      _rawMaterials[dstIdx] = _rawMaterials[dstIdx].copyWith(
+        systemStock: dstAfter,
+        batchNo: usedBatch,
+      );
+    } else {
+      dstBefore = 0;
+      dstAfter = quantity;
+      dstItemId = _nextId('rm');
+      _rawMaterials.insert(
+        0,
+        RawMaterialItem(
+          id: dstItemId,
+          code: sourceItem.code,
+          name: sourceItem.name,
+          category: sourceItem.category,
+          locationId: destinationLocationId,
+          unit: sourceItem.unit,
+          defaultPackSize: sourceItem.defaultPackSize,
+          defaultTareKg: sourceItem.defaultTareKg,
+          minStock: sourceItem.minStock,
+          systemStock: dstAfter,
+          batchNo: usedBatch,
+          supplier: sourceItem.supplier,
+          expiryDate: sourceItem.expiryDate,
+        ),
+      );
+    }
+
+    final srcName = locationName(sourceItem.locationId);
+    final dstName = locationName(destinationLocationId);
+
+    _movements.insert(
+      0,
+      StockMovement(
+        id: _nextId('mv'),
+        module: StockModule.rawMaterial,
+        type: MovementType.transferIn,
+        locationId: destinationLocationId,
+        counterpartLocationId: sourceItem.locationId,
+        itemId: dstItemId,
+        itemName: sourceItem.name,
+        quantity: quantity,
+        unit: sourceItem.unit,
+        partyOrTarget: 'From $srcName',
+        referenceNo: ref,
+        vehicleNo: vehicleNo.trim().isEmpty ? null : vehicleNo.trim(),
+        batchNo: usedBatch,
+        notes: notes.trim(),
+        createdByName: user.name,
+        createdByRole: user.role.label,
+        createdAt: now,
+      ),
+    );
+    _movements.insert(
+      0,
+      StockMovement(
+        id: _nextId('mv'),
+        module: StockModule.rawMaterial,
+        type: MovementType.transferOut,
+        locationId: sourceItem.locationId,
+        counterpartLocationId: destinationLocationId,
+        itemId: sourceItem.id,
+        itemName: sourceItem.name,
+        quantity: quantity,
+        unit: sourceItem.unit,
+        partyOrTarget: 'To $dstName',
+        referenceNo: ref,
+        vehicleNo: vehicleNo.trim().isEmpty ? null : vehicleNo.trim(),
+        batchNo: usedBatch,
+        notes: notes.trim(),
+        createdByName: user.name,
+        createdByRole: user.role.label,
+        createdAt: now,
+      ),
+    );
+
+    _appendAudit(
+      module: StockModule.rawMaterial,
+      locationId: sourceItem.locationId,
+      action: 'RM_TRANSFER_OUT',
+      targetName: sourceItem.name,
+      beforeValue: SahibFormat.qty(srcBefore, unit: sourceItem.unit),
+      afterValue: SahibFormat.qty(srcAfter, unit: sourceItem.unit),
+      reason: '$ref · To $dstName${notes.trim().isEmpty ? '' : ' (${notes.trim()})'}',
+    );
+    _appendAudit(
+      module: StockModule.rawMaterial,
+      locationId: destinationLocationId,
+      action: 'RM_TRANSFER_IN',
+      targetName: sourceItem.name,
+      beforeValue: SahibFormat.qty(dstBefore, unit: sourceItem.unit),
+      afterValue: SahibFormat.qty(dstAfter, unit: sourceItem.unit),
+      reason: '$ref · From $srcName${notes.trim().isEmpty ? '' : ' (${notes.trim()})'}',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  /// Atomically transfers Bulk stock from its current centre to [destinationLocationId].
+  String? transferBulkItem({
+    required BulkItem sourceItem,
+    required String destinationLocationId,
+    required double quantity,
+    required String transferNo,
+    required String vehicleNo,
+    required String batchNo,
+    required String notes,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canRecordMovement) {
+      return 'Your role cannot transfer bulk stock.';
+    }
+    if (destinationLocationId == sourceItem.locationId) {
+      return 'Destination centre must be different from the source centre.';
+    }
+    if (quantity <= 0) return 'Transfer quantity must be greater than zero.';
+
+    final srcIdx = _bulkItems.indexWhere((e) => e.id == sourceItem.id);
+    if (srcIdx == -1) return 'Source bulk item not found.';
+
+    final srcBefore = _bulkItems[srcIdx].systemStock;
+    if (quantity > srcBefore) {
+      return 'Insufficient bulk stock. Available: ${SahibFormat.qty(srcBefore, unit: sourceItem.unit)}.';
+    }
+
+    final srcAfter = srcBefore - quantity;
+    final usedBatch =
+        batchNo.trim().isEmpty ? sourceItem.batchNo : batchNo.trim();
+    final ref =
+        transferNo.trim().isEmpty ? nextTransferNumber() : transferNo.trim();
+    final now = DateTime.now();
+
+    _bulkItems[srcIdx] = _bulkItems[srcIdx].copyWith(systemStock: srcAfter);
+
+    final dstIdx = _bulkItems.indexWhere(
+      (e) =>
+          e.code.toUpperCase() == sourceItem.code.toUpperCase() &&
+          e.locationId == destinationLocationId,
+    );
+    late final String dstItemId;
+    late final double dstBefore;
+    late final double dstAfter;
+    if (dstIdx != -1) {
+      dstBefore = _bulkItems[dstIdx].systemStock;
+      dstAfter = dstBefore + quantity;
+      dstItemId = _bulkItems[dstIdx].id;
+      _bulkItems[dstIdx] = _bulkItems[dstIdx].copyWith(
+        systemStock: dstAfter,
+        batchNo: usedBatch,
+      );
+    } else {
+      dstBefore = 0;
+      dstAfter = quantity;
+      dstItemId = _nextId('bk');
+      _bulkItems.insert(
+        0,
+        BulkItem(
+          id: dstItemId,
+          code: sourceItem.code,
+          name: sourceItem.name,
+          tankOrBayCode: '${sourceItem.tankOrBayCode}-T',
+          containerType: sourceItem.containerType,
+          locationId: destinationLocationId,
+          unit: sourceItem.unit,
+          capacity: sourceItem.capacity,
+          densityKgPerL: sourceItem.densityKgPerL,
+          litersPerCm: sourceItem.litersPerCm,
+          dipChart: sourceItem.dipChart,
+          defaultContainerSize: sourceItem.defaultContainerSize,
+          minStock: sourceItem.minStock,
+          systemStock: dstAfter,
+          batchNo: usedBatch,
+          expiryDate: sourceItem.expiryDate,
+        ),
+      );
+    }
+
+    final srcName = locationName(sourceItem.locationId);
+    final dstName = locationName(destinationLocationId);
+
+    _movements.insert(
+      0,
+      StockMovement(
+        id: _nextId('mv'),
+        module: StockModule.bulk,
+        type: MovementType.transferIn,
+        locationId: destinationLocationId,
+        counterpartLocationId: sourceItem.locationId,
+        itemId: dstItemId,
+        itemName: sourceItem.name,
+        quantity: quantity,
+        unit: sourceItem.unit,
+        partyOrTarget: 'From $srcName',
+        referenceNo: ref,
+        vehicleNo: vehicleNo.trim().isEmpty ? null : vehicleNo.trim(),
+        batchNo: usedBatch,
+        notes: notes.trim(),
+        createdByName: user.name,
+        createdByRole: user.role.label,
+        createdAt: now,
+      ),
+    );
+    _movements.insert(
+      0,
+      StockMovement(
+        id: _nextId('mv'),
+        module: StockModule.bulk,
+        type: MovementType.transferOut,
+        locationId: sourceItem.locationId,
+        counterpartLocationId: destinationLocationId,
+        itemId: sourceItem.id,
+        itemName: sourceItem.name,
+        quantity: quantity,
+        unit: sourceItem.unit,
+        partyOrTarget: 'To $dstName',
+        referenceNo: ref,
+        vehicleNo: vehicleNo.trim().isEmpty ? null : vehicleNo.trim(),
+        batchNo: usedBatch,
+        notes: notes.trim(),
+        createdByName: user.name,
+        createdByRole: user.role.label,
+        createdAt: now,
+      ),
+    );
+
+    _appendAudit(
+      module: StockModule.bulk,
+      locationId: sourceItem.locationId,
+      action: 'BULK_TRANSFER_OUT',
+      targetName: sourceItem.name,
+      beforeValue: SahibFormat.qty(srcBefore, unit: sourceItem.unit),
+      afterValue: SahibFormat.qty(srcAfter, unit: sourceItem.unit),
+      reason: '$ref · To $dstName${notes.trim().isEmpty ? '' : ' (${notes.trim()})'}',
+    );
+    _appendAudit(
+      module: StockModule.bulk,
+      locationId: destinationLocationId,
+      action: 'BULK_TRANSFER_IN',
+      targetName: sourceItem.name,
+      beforeValue: SahibFormat.qty(dstBefore, unit: sourceItem.unit),
+      afterValue: SahibFormat.qty(dstAfter, unit: sourceItem.unit),
+      reason: '$ref · From $srcName${notes.trim().isEmpty ? '' : ' (${notes.trim()})'}',
     );
     notifyListeners();
     return null;

@@ -5,15 +5,15 @@ import '../core/utils/formatters.dart';
 import '../core/utils/responsive.dart';
 import '../models/enums.dart';
 
-class MovementEntrySheet extends StatefulWidget {
-  const MovementEntrySheet({
+class IssueOutSheet extends StatefulWidget {
+  const IssueOutSheet({
     super.key,
     required this.module,
     required this.itemName,
     required this.unit,
     required this.currentStock,
     required this.defaultBatchNo,
-    required this.initialType,
+    required this.defaultRefNo,
     required this.onSubmit,
   });
 
@@ -22,9 +22,8 @@ class MovementEntrySheet extends StatefulWidget {
   final String unit;
   final double currentStock;
   final String defaultBatchNo;
-  final MovementType initialType;
+  final String defaultRefNo;
   final String? Function({
-    required MovementType type,
     required double quantity,
     required String partyOrTarget,
     required String referenceNo,
@@ -33,18 +32,27 @@ class MovementEntrySheet extends StatefulWidget {
   }) onSubmit;
 
   @override
-  State<MovementEntrySheet> createState() => _MovementEntrySheetState();
+  State<IssueOutSheet> createState() => _IssueOutSheetState();
 }
 
-class _MovementEntrySheetState extends State<MovementEntrySheet> {
-  late MovementType _type = widget.initialType;
+class _IssueOutSheetState extends State<IssueOutSheet> {
   final _qtyController = TextEditingController();
   final _partyController = TextEditingController();
-  final _refController = TextEditingController();
+  late final _refController = TextEditingController(text: widget.defaultRefNo);
   late final _batchController =
       TextEditingController(text: widget.defaultBatchNo);
   final _notesController = TextEditingController();
+
+  String _purpose = 'Production';
   String? _error;
+
+  static const _purposes = [
+    'Production',
+    'Filling',
+    'Dispatch',
+    'Sample',
+    'Wastage',
+  ];
 
   @override
   void dispose() {
@@ -62,10 +70,12 @@ class _MovementEntrySheetState extends State<MovementEntrySheet> {
       setState(() => _error = 'Enter a valid quantity greater than zero.');
       return;
     }
+    final targetText = _partyController.text.trim().isEmpty
+        ? _purpose
+        : '$_purpose · ${_partyController.text.trim()}';
     final err = widget.onSubmit(
-      type: _type,
       quantity: qty,
-      partyOrTarget: _partyController.text,
+      partyOrTarget: targetText,
       referenceNo: _refController.text,
       batchNo: _batchController.text,
       notes: _notesController.text,
@@ -79,7 +89,7 @@ class _MovementEntrySheetState extends State<MovementEntrySheet> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '${widget.module.label} ${_type.label} saved & recorded in Audit Log.',
+          '${widget.module.label} issued (${SahibFormat.qty(qty, unit: widget.unit)}) & audit-logged.',
         ),
         backgroundColor: pal.success,
       ),
@@ -89,8 +99,6 @@ class _MovementEntrySheetState extends State<MovementEntrySheet> {
   @override
   Widget build(BuildContext context) {
     final pal = context.palette;
-    final accent = widget.module == StockModule.bulk ? pal.bulk : pal.rawMaterial;
-    final onAccent = pal.isDark ? const Color(0xFF071326) : Colors.white;
 
     return SafeArea(
       top: false,
@@ -113,11 +121,11 @@ class _MovementEntrySheetState extends State<MovementEntrySheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${widget.module.label} Movement',
+                          '${widget.module.label} · Issue / Out',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: accent,
+                            color: pal.danger,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -148,7 +156,7 @@ class _MovementEntrySheetState extends State<MovementEntrySheet> {
                   border: Border.all(color: pal.border),
                 ),
                 child: Text(
-                  'Current System Stock: ${SahibFormat.qty(widget.currentStock, unit: widget.unit)}',
+                  'Available Stock: ${SahibFormat.qty(widget.currentStock, unit: widget.unit)}',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
@@ -156,58 +164,56 @@ class _MovementEntrySheetState extends State<MovementEntrySheet> {
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
-              SegmentedButton<MovementType>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(
-                    value: MovementType.inward,
-                    icon: Icon(Icons.south_west_rounded, size: 17),
-                    label: Text('Inward'),
-                  ),
-                  ButtonSegment(
-                    value: MovementType.outward,
-                    icon: Icon(Icons.north_east_rounded, size: 17),
-                    label: Text('Outward'),
-                  ),
-                ],
-                selected: {_type},
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _type = selection.first;
-                    _error = null;
-                  });
-                },
+              const SizedBox(height: 12),
+              Text(
+                'Purpose',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: pal.textSecondary,
+                ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: _purposes
+                    .map(
+                      (p) => ChoiceChip(
+                        label: Text(p),
+                        showCheckmark: false,
+                        selected: _purpose == p,
+                        selectedColor: pal.dangerSoft,
+                        onSelected: (_) => setState(() => _purpose = p),
+                      ),
+                    )
+                    .toList(),
+              ),
+              const SizedBox(height: 12),
               TextField(
                 controller: _qtyController,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
-                  labelText: 'Quantity (${widget.unit})',
-                  prefixIcon: const Icon(Icons.scale_rounded),
+                  labelText: 'Quantity to Issue (${widget.unit})',
+                  prefixIcon: const Icon(Icons.north_east_rounded),
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _partyController,
-                decoration: InputDecoration(
-                  labelText: _type == MovementType.inward
-                      ? 'Supplier / Source'
-                      : 'Issued To (Production / Dispatch)',
-                  prefixIcon: const Icon(Icons.business_outlined),
+                decoration: const InputDecoration(
+                  labelText: 'Line / Customer / Batch Ref (optional)',
+                  hintText: 'e.g., Blending Line B · Batch #91',
                 ),
               ),
               const SizedBox(height: 12),
               ResponsiveFormRow(
-                breakpoint: 420,
+                breakpoint: 360,
                 first: TextField(
                   controller: _refController,
-                  decoration: InputDecoration(
-                    labelText: _type == MovementType.inward
-                        ? 'GRN / Invoice No.'
-                        : 'Issue / Slip No.',
+                  decoration: const InputDecoration(
+                    labelText: 'Issue Slip No.',
                   ),
                 ),
                 second: TextField(
@@ -222,7 +228,7 @@ class _MovementEntrySheetState extends State<MovementEntrySheet> {
                 controller: _notesController,
                 maxLines: 2,
                 decoration: const InputDecoration(
-                  labelText: 'Remarks / Reason (saved in Audit Log)',
+                  labelText: 'Remarks / Reason',
                 ),
               ),
               if (_error != null) ...[
@@ -239,12 +245,13 @@ class _MovementEntrySheetState extends State<MovementEntrySheet> {
               const SizedBox(height: 16),
               FilledButton.icon(
                 style: FilledButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: onAccent,
+                  backgroundColor: pal.danger,
+                  foregroundColor:
+                      pal.isDark ? const Color(0xFF2B0B0E) : Colors.white,
                 ),
                 onPressed: _save,
                 icon: const Icon(Icons.check_rounded, size: 18),
-                label: Text('Record ${_type.label}'),
+                label: const Text('Issue Stock'),
               ),
             ],
           ),
