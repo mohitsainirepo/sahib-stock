@@ -1,0 +1,100 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function userRole() {
+      return userDoc().role;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && userRole() == 'admin';
+    }
+
+    function isManager() {
+      return isSignedIn() && (userRole() == 'admin' || userRole() == 'manager');
+    }
+
+    function isStaffOrAbove() {
+      return isSignedIn() && userRole() in ['admin', 'manager', 'storekeeper'];
+    }
+
+    function hasLocationAccess(locationId) {
+      return isManager()
+        || userRole() == 'auditor'
+        || (isSignedIn() && locationId in userDoc().assignedLocationIds);
+    }
+
+    // Users & Roles
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isManager());
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Locations / Plants / Godowns
+    match /locations/{locationId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // SEPARATE Collection: Raw Materials (Technical, Solvent, Emulsifier, Filler, Additive, Packaging)
+    match /raw_materials/{itemId} {
+      allow read: if hasLocationAccess(resource.data.locationId);
+      allow create: if isManager();
+      // Stock updates allowed only by staff/managers in assigned locations
+      allow update: if isStaffOrAbove() && hasLocationAccess(resource.data.locationId);
+      allow delete: if isAdmin();
+    }
+
+    // SEPARATE Collection: Bulk Stock (Tanks, IBC Totes, Drums, Silos)
+    match /bulk_items/{itemId} {
+      allow read: if hasLocationAccess(resource.data.locationId);
+      allow create: if isManager();
+      allow update: if isStaffOrAbove() && hasLocationAccess(resource.data.locationId);
+      allow delete: if isAdmin();
+    }
+
+    // Movements (Inward / Outward) for both Raw Material and Bulk — immutable after creation
+    match /raw_material_movements/{movementId} {
+      allow read: if hasLocationAccess(resource.data.locationId);
+      allow create: if isStaffOrAbove() && hasLocationAccess(request.resource.data.locationId);
+      allow update, delete: if false;
+    }
+
+    match /bulk_movements/{movementId} {
+      allow read: if hasLocationAccess(resource.data.locationId);
+      allow create: if isStaffOrAbove() && hasLocationAccess(request.resource.data.locationId);
+      allow update, delete: if false;
+    }
+
+    // Variance Approval Requests — Staff submit, ONLY Admin/Manager approve/reject
+    match /approvals/{approvalId} {
+      allow read: if hasLocationAccess(resource.data.locationId);
+      allow create: if isStaffOrAbove()
+        && hasLocationAccess(request.resource.data.locationId)
+        && request.resource.data.status == 'pending';
+      allow update: if isManager()
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected'];
+      allow delete: if false;
+    }
+
+    // Tamper-Proof Immutable Audit Trail (Append-only for EVERYONE)
+    match /audit_logs/{logId} {
+      allow read: if isManager()
+        || userRole() == 'auditor'
+        || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.timestamp == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

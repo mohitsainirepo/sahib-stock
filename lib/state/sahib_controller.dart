@@ -1,0 +1,725 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/theme/sahib_theme.dart';
+import '../core/utils/formatters.dart';
+import '../models/app_models.dart';
+import '../models/enums.dart';
+import 'seed_data.dart';
+
+class SahibController extends ChangeNotifier {
+  SahibController() {
+    _locations = List.of(SeedData.locations);
+    _users = List.of(SeedData.users);
+    _rawMaterials = List.of(SeedData.rawMaterials);
+    _bulkItems = List.of(SeedData.bulkItems);
+    _movements = List.of(SeedData.movements);
+    _approvals = List.of(SeedData.approvals);
+    _auditLogs = List.of(SeedData.auditLogs);
+  }
+
+  late final List<StockLocation> _locations;
+  late List<AppUser> _users;
+  late List<RawMaterialItem> _rawMaterials;
+  late List<BulkItem> _bulkItems;
+  late List<StockMovement> _movements;
+  late List<ApprovalRequest> _approvals;
+  late List<AuditLogEntry> _auditLogs;
+
+  AppUser? _currentUser;
+  String? _selectedLocationId; // null means 'All accessible locations'
+  int _idCounter = 200;
+
+  // Theme & app customisation settings
+  ThemeMode _themeMode = ThemeMode.system;
+  AccentPreset _accentPreset = AccentPreset.royalBlue;
+  AppTextScale _textScale = AppTextScale.normal;
+  int _defaultTabIndex = 0;
+  String _defaultRawUnit = 'kg';
+  bool _showLowStockBadges = true;
+  bool _autoCheckUpdates = true;
+
+  AppUser? get currentUser => _currentUser;
+  bool get isAuthenticated => _currentUser != null;
+  String? get selectedLocationId => _selectedLocationId;
+
+  ThemeMode get themeMode => _themeMode;
+  AccentPreset get accentPreset => _accentPreset;
+  AppTextScale get textScale => _textScale;
+  int get defaultTabIndex => _defaultTabIndex;
+  String get defaultRawUnit => _defaultRawUnit;
+  bool get showLowStockBadges => _showLowStockBadges;
+  bool get autoCheckUpdates => _autoCheckUpdates;
+
+  Future<void> loadPreferences() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final modeIndex = prefs.getInt('themeMode');
+      if (modeIndex != null && modeIndex >= 0 && modeIndex < ThemeMode.values.length) {
+        _themeMode = ThemeMode.values[modeIndex];
+      }
+      final accentIndex = prefs.getInt('accentPreset');
+      if (accentIndex != null &&
+          accentIndex >= 0 &&
+          accentIndex < AccentPreset.values.length) {
+        _accentPreset = AccentPreset.values[accentIndex];
+      }
+      final scaleIndex = prefs.getInt('textScale');
+      if (scaleIndex != null &&
+          scaleIndex >= 0 &&
+          scaleIndex < AppTextScale.values.length) {
+        _textScale = AppTextScale.values[scaleIndex];
+      }
+      _defaultTabIndex = (prefs.getInt('defaultTabIndex') ?? 0).clamp(0, 2);
+      _defaultRawUnit = prefs.getString('defaultRawUnit') ?? 'kg';
+      _showLowStockBadges = prefs.getBool('showLowStockBadges') ?? true;
+      _autoCheckUpdates = prefs.getBool('autoCheckUpdates') ?? true;
+      notifyListeners();
+    } catch (_) {
+      // Gracefully keep defaults in test or restricted environments
+    }
+  }
+
+  Future<void> _savePref(void Function(SharedPreferences prefs) write) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      write(prefs);
+    } catch (_) {
+      // Ignore storage errors silently in ephemeral test contexts
+    }
+  }
+
+  void setThemeMode(ThemeMode mode) {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    _savePref((p) => p.setInt('themeMode', mode.index));
+    notifyListeners();
+  }
+
+  void setAccentPreset(AccentPreset preset) {
+    if (_accentPreset == preset) return;
+    _accentPreset = preset;
+    _savePref((p) => p.setInt('accentPreset', preset.index));
+    notifyListeners();
+  }
+
+  void setTextScale(AppTextScale scale) {
+    if (_textScale == scale) return;
+    _textScale = scale;
+    _savePref((p) => p.setInt('textScale', scale.index));
+    notifyListeners();
+  }
+
+  void setDefaultTabIndex(int tabIndex) {
+    final clamped = tabIndex.clamp(0, 2);
+    if (_defaultTabIndex == clamped) return;
+    _defaultTabIndex = clamped;
+    _savePref((p) => p.setInt('defaultTabIndex', clamped));
+    notifyListeners();
+  }
+
+  void setDefaultRawUnit(String unit) {
+    if (_defaultRawUnit == unit) return;
+    _defaultRawUnit = unit;
+    _savePref((p) => p.setString('defaultRawUnit', unit));
+    notifyListeners();
+  }
+
+  void setShowLowStockBadges(bool value) {
+    if (_showLowStockBadges == value) return;
+    _showLowStockBadges = value;
+    _savePref((p) => p.setBool('showLowStockBadges', value));
+    notifyListeners();
+  }
+
+  void setAutoCheckUpdates(bool value) {
+    if (_autoCheckUpdates == value) return;
+    _autoCheckUpdates = value;
+    _savePref((p) => p.setBool('autoCheckUpdates', value));
+    notifyListeners();
+  }
+
+  String? updateProfileName(String newName) {
+    final user = _currentUser;
+    if (user == null) return 'Not signed in.';
+    final trimmed = newName.trim();
+    if (trimmed.length < 2) return 'Display name must be at least 2 characters.';
+    if (trimmed == user.name) return null;
+
+    final oldName = user.name;
+    final updated = user.copyWith(name: trimmed);
+    _currentUser = updated;
+    final idx = _users.indexWhere((u) => u.id == user.id);
+    if (idx != -1) _users[idx] = updated;
+
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'PROFILE_UPDATED',
+      targetName: user.email,
+      beforeValue: oldName,
+      afterValue: trimmed,
+      reason: 'User updated display name from Profile settings',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  List<StockLocation> get accessibleLocations {
+    final user = _currentUser;
+    if (user == null) return const [];
+    return _locations.where((l) => user.canAccessLocation(l.id)).toList();
+  }
+
+  StockLocation? locationById(String id) {
+    for (final loc in _locations) {
+      if (loc.id == id) return loc;
+    }
+    return null;
+  }
+
+  String locationName(String id) => locationById(id)?.name ?? id;
+
+  List<RawMaterialItem> get rawMaterials => _rawMaterials.where((item) {
+        final user = _currentUser;
+        if (user == null || !user.canAccessLocation(item.locationId)) {
+          return false;
+        }
+        if (_selectedLocationId != null && item.locationId != _selectedLocationId) {
+          return false;
+        }
+        return true;
+      }).toList();
+
+  List<BulkItem> get bulkItems => _bulkItems.where((item) {
+        final user = _currentUser;
+        if (user == null || !user.canAccessLocation(item.locationId)) {
+          return false;
+        }
+        if (_selectedLocationId != null && item.locationId != _selectedLocationId) {
+          return false;
+        }
+        return true;
+      }).toList();
+
+  List<StockMovement> get movements => _movements.where((mv) {
+        final user = _currentUser;
+        if (user == null || !user.canAccessLocation(mv.locationId)) {
+          return false;
+        }
+        if (_selectedLocationId != null && mv.locationId != _selectedLocationId) {
+          return false;
+        }
+        return true;
+      }).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  List<ApprovalRequest> get approvals => _approvals.where((ap) {
+        final user = _currentUser;
+        if (user == null || !user.canAccessLocation(ap.locationId)) {
+          return false;
+        }
+        if (_selectedLocationId != null && ap.locationId != _selectedLocationId) {
+          return false;
+        }
+        return true;
+      }).toList()
+        ..sort((a, b) => b.requestedAt.compareTo(a.requestedAt));
+
+  int get pendingApprovalCount =>
+      approvals.where((a) => a.status == ApprovalStatus.pending).length;
+
+  List<AuditLogEntry> get auditLogs {
+    final user = _currentUser;
+    if (user == null) return const [];
+    final list = _auditLogs.where((log) {
+      if (!user.canAccessLocation(log.locationId) && log.locationId != 'all') {
+        return false;
+      }
+      if (user.role == UserRole.storekeeper && log.userName != user.name) {
+        return false;
+      }
+      if (_selectedLocationId != null &&
+          log.locationId != _selectedLocationId &&
+          log.locationId != 'all') {
+        return false;
+      }
+      return true;
+    }).toList();
+    list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return list;
+  }
+
+  List<AppUser> get demoUsers => _users;
+
+  String? signIn({required String email, required String password}) {
+    final normalizedEmail = email.trim().toLowerCase();
+    for (final user in _users) {
+      if (user.email.toLowerCase() == normalizedEmail &&
+          user.password == password) {
+        _currentUser = user;
+        _selectedLocationId =
+            user.role.canViewAllLocations ? null : user.assignedLocationIds.first;
+        _appendAudit(
+          module: StockModule.system,
+          locationId: _selectedLocationId ?? 'all',
+          action: 'USER_SIGNED_IN',
+          targetName: user.email,
+          beforeValue: '-',
+          afterValue: 'Active (${user.role.label})',
+          reason: 'Email & password sign-in',
+        );
+        notifyListeners();
+        return null;
+      }
+    }
+    return 'Invalid email or password.';
+  }
+
+  void signOut() {
+    final user = _currentUser;
+    if (user != null) {
+      _appendAudit(
+        module: StockModule.system,
+        locationId: 'all',
+        action: 'USER_SIGNED_OUT',
+        targetName: user.email,
+        beforeValue: 'Active',
+        afterValue: 'Signed Out',
+        reason: 'Manual sign-out',
+      );
+    }
+    _currentUser = null;
+    _selectedLocationId = null;
+    notifyListeners();
+  }
+
+  void selectLocation(String? locationId) {
+    _selectedLocationId = locationId;
+    notifyListeners();
+  }
+
+  String _nextId(String prefix) => '${prefix}_${_idCounter++}';
+
+  void _appendAudit({
+    required StockModule module,
+    required String locationId,
+    required String action,
+    required String targetName,
+    required String beforeValue,
+    required String afterValue,
+    required String reason,
+  }) {
+    final user = _currentUser;
+    if (user == null) return;
+    _auditLogs.insert(
+      0,
+      AuditLogEntry(
+        id: _nextId('log'),
+        module: module,
+        locationId: locationId,
+        action: action,
+        targetName: targetName,
+        beforeValue: beforeValue,
+        afterValue: afterValue,
+        reason: reason.trim().isEmpty ? 'No remarks' : reason.trim(),
+        userName: user.name,
+        userRole: user.role.label,
+        timestamp: DateTime.now(),
+      ),
+    );
+  }
+
+  String? recordRawMaterialMovement({
+    required RawMaterialItem item,
+    required MovementType type,
+    required double quantity,
+    required String partyOrTarget,
+    required String referenceNo,
+    required String batchNo,
+    required String notes,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canRecordMovement) {
+      return 'Your role cannot record stock movements.';
+    }
+    if (quantity <= 0) return 'Quantity must be greater than zero.';
+
+    final idx = _rawMaterials.indexWhere((e) => e.id == item.id);
+    if (idx == -1) return 'Raw material item not found.';
+
+    final before = _rawMaterials[idx].systemStock;
+    final after =
+        type == MovementType.inward ? before + quantity : before - quantity;
+    if (after < 0) {
+      return 'Insufficient stock. Available: ${SahibFormat.qty(before, unit: item.unit)}.';
+    }
+
+    _rawMaterials[idx] = _rawMaterials[idx].copyWith(
+      systemStock: after,
+      batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
+    );
+
+    _movements.insert(
+      0,
+      StockMovement(
+        id: _nextId('mv'),
+        module: StockModule.rawMaterial,
+        type: type,
+        locationId: item.locationId,
+        itemId: item.id,
+        itemName: item.name,
+        quantity: quantity,
+        unit: item.unit,
+        partyOrTarget: partyOrTarget.trim().isEmpty ? '-' : partyOrTarget.trim(),
+        referenceNo: referenceNo.trim().isEmpty ? '-' : referenceNo.trim(),
+        batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
+        notes: notes.trim(),
+        createdByName: user.name,
+        createdByRole: user.role.label,
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    _appendAudit(
+      module: StockModule.rawMaterial,
+      locationId: item.locationId,
+      action: type == MovementType.inward ? 'RM_INWARD' : 'RM_OUTWARD',
+      targetName: item.name,
+      beforeValue: SahibFormat.qty(before, unit: item.unit),
+      afterValue: SahibFormat.qty(after, unit: item.unit),
+      reason:
+          '${referenceNo.isEmpty ? type.label : referenceNo} · $partyOrTarget${notes.isEmpty ? '' : ' ($notes)'}',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? recordBulkMovement({
+    required BulkItem item,
+    required MovementType type,
+    required double quantity,
+    required String partyOrTarget,
+    required String referenceNo,
+    required String batchNo,
+    required String notes,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canRecordMovement) {
+      return 'Your role cannot record bulk movements.';
+    }
+    if (quantity <= 0) return 'Quantity must be greater than zero.';
+
+    final idx = _bulkItems.indexWhere((e) => e.id == item.id);
+    if (idx == -1) return 'Bulk item not found.';
+
+    final before = _bulkItems[idx].systemStock;
+    final after =
+        type == MovementType.inward ? before + quantity : before - quantity;
+    if (after < 0) {
+      return 'Insufficient bulk stock. Available: ${SahibFormat.qty(before, unit: item.unit)}.';
+    }
+
+    _bulkItems[idx] = _bulkItems[idx].copyWith(
+      systemStock: after,
+      batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
+    );
+
+    _movements.insert(
+      0,
+      StockMovement(
+        id: _nextId('mv'),
+        module: StockModule.bulk,
+        type: type,
+        locationId: item.locationId,
+        itemId: item.id,
+        itemName: item.name,
+        quantity: quantity,
+        unit: item.unit,
+        partyOrTarget: partyOrTarget.trim().isEmpty ? '-' : partyOrTarget.trim(),
+        referenceNo: referenceNo.trim().isEmpty ? '-' : referenceNo.trim(),
+        batchNo: batchNo.trim().isEmpty ? item.batchNo : batchNo.trim(),
+        notes: notes.trim(),
+        createdByName: user.name,
+        createdByRole: user.role.label,
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    _appendAudit(
+      module: StockModule.bulk,
+      locationId: item.locationId,
+      action: type == MovementType.inward ? 'BULK_INWARD' : 'BULK_OUTWARD',
+      targetName: item.name,
+      beforeValue: SahibFormat.qty(before, unit: item.unit),
+      afterValue: SahibFormat.qty(after, unit: item.unit),
+      reason:
+          '${referenceNo.isEmpty ? type.label : referenceNo} · $partyOrTarget${notes.isEmpty ? '' : ' ($notes)'}',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? submitPhysicalCount({
+    required StockModule module,
+    required String locationId,
+    required String itemId,
+    required String itemName,
+    required String unit,
+    required double systemQty,
+    required double physicalQty,
+    required List<String> calcBreakdown,
+    required String reason,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canCountStock) {
+      return 'Your role cannot submit physical stock counts.';
+    }
+
+    final variance = physicalQty - systemQty;
+    final hasVariance = variance.abs() >= 0.01;
+
+    if (!hasVariance) {
+      if (module == StockModule.rawMaterial) {
+        final idx = _rawMaterials.indexWhere((e) => e.id == itemId);
+        if (idx != -1) {
+          _rawMaterials[idx] =
+              _rawMaterials[idx].copyWith(lastCountedAt: DateTime.now());
+        }
+      } else {
+        final idx = _bulkItems.indexWhere((e) => e.id == itemId);
+        if (idx != -1) {
+          _bulkItems[idx] =
+              _bulkItems[idx].copyWith(lastCountedAt: DateTime.now());
+        }
+      }
+      _appendAudit(
+        module: module,
+        locationId: locationId,
+        action: module == StockModule.rawMaterial
+            ? 'RM_COUNT_VERIFIED'
+            : 'BULK_COUNT_VERIFIED',
+        targetName: itemName,
+        beforeValue: SahibFormat.qty(systemQty, unit: unit),
+        afterValue: '${SahibFormat.qty(physicalQty, unit: unit)} (Matched)',
+        reason: reason.isEmpty ? 'Physical count matched book stock' : reason,
+      );
+      notifyListeners();
+      return null;
+    }
+
+    _approvals.insert(
+      0,
+      ApprovalRequest(
+        id: _nextId('ap'),
+        module: module,
+        locationId: locationId,
+        itemId: itemId,
+        itemName: itemName,
+        unit: unit,
+        systemQty: systemQty,
+        physicalQty: physicalQty,
+        calcBreakdown: calcBreakdown,
+        reason: reason.trim().isEmpty
+            ? 'Variance detected during physical count'
+            : reason.trim(),
+        requestedByName: user.name,
+        requestedByRole: user.role.label,
+        requestedAt: DateTime.now(),
+        status: ApprovalStatus.pending,
+      ),
+    );
+
+    _appendAudit(
+      module: module,
+      locationId: locationId,
+      action: module == StockModule.rawMaterial
+          ? 'RM_COUNT_SUBMITTED'
+          : 'BULK_COUNT_SUBMITTED',
+      targetName: itemName,
+      beforeValue: SahibFormat.qty(systemQty, unit: unit),
+      afterValue:
+          '${SahibFormat.qty(physicalQty, unit: unit)} (Pending Approval)',
+      reason: reason.trim().isEmpty
+          ? 'Variance awaiting manager/admin approval'
+          : reason.trim(),
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? reviewApproval({
+    required ApprovalRequest request,
+    required bool approve,
+    required String reviewNote,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canApprove) {
+      return 'Only Admin or Manager can approve or reject adjustments.';
+    }
+
+    final idx = _approvals.indexWhere((a) => a.id == request.id);
+    if (idx == -1) return 'Approval request not found.';
+
+    final now = DateTime.now();
+    _approvals[idx] = request.copyWith(
+      status: approve ? ApprovalStatus.approved : ApprovalStatus.rejected,
+      reviewedByName: user.name,
+      reviewedAt: now,
+      reviewNote: reviewNote.trim().isEmpty ? '-' : reviewNote.trim(),
+    );
+
+    if (approve) {
+      if (request.module == StockModule.rawMaterial) {
+        final rmIdx = _rawMaterials.indexWhere((e) => e.id == request.itemId);
+        if (rmIdx != -1) {
+          _rawMaterials[rmIdx] = _rawMaterials[rmIdx].copyWith(
+            systemStock: request.physicalQty,
+            lastCountedAt: now,
+          );
+        }
+      } else {
+        final bkIdx = _bulkItems.indexWhere((e) => e.id == request.itemId);
+        if (bkIdx != -1) {
+          _bulkItems[bkIdx] = _bulkItems[bkIdx].copyWith(
+            systemStock: request.physicalQty,
+            lastCountedAt: now,
+          );
+        }
+      }
+    }
+
+    _appendAudit(
+      module: request.module,
+      locationId: request.locationId,
+      action: approve ? 'ADJUSTMENT_APPROVED' : 'ADJUSTMENT_REJECTED',
+      targetName: request.itemName,
+      beforeValue: SahibFormat.qty(request.systemQty, unit: request.unit),
+      afterValue: approve
+          ? SahibFormat.qty(request.physicalQty, unit: request.unit)
+          : 'Unchanged (${SahibFormat.qty(request.systemQty, unit: request.unit)})',
+      reason: reviewNote.trim().isEmpty
+          ? (approve
+              ? 'Approved variance adjustment'
+              : 'Rejected variance request')
+          : reviewNote.trim(),
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? addRawMaterial({
+    required String code,
+    required String name,
+    required RawMaterialCategory category,
+    required String locationId,
+    required String unit,
+    required double defaultPackSize,
+    required double defaultTareKg,
+    required double minStock,
+    required double openingStock,
+    required String supplier,
+    required String batchNo,
+    DateTime? expiryDate,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can add raw materials.';
+    }
+    final item = RawMaterialItem(
+      id: _nextId('rm'),
+      code: code.trim().toUpperCase(),
+      name: name.trim(),
+      category: category,
+      locationId: locationId,
+      unit: unit.trim(),
+      defaultPackSize: defaultPackSize,
+      defaultTareKg: defaultTareKg,
+      minStock: minStock,
+      systemStock: openingStock,
+      batchNo: batchNo.trim().isEmpty ? 'OPENING' : batchNo.trim(),
+      supplier: supplier.trim().isEmpty ? '-' : supplier.trim(),
+      expiryDate: expiryDate,
+    );
+    _rawMaterials.insert(0, item);
+    _appendAudit(
+      module: StockModule.rawMaterial,
+      locationId: locationId,
+      action: 'RM_ITEM_CREATED',
+      targetName: item.name,
+      beforeValue: '-',
+      afterValue:
+          '${SahibFormat.qty(openingStock, unit: unit)} (${category.label})',
+      reason: 'Added new raw material master item',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? addBulkItem({
+    required String code,
+    required String name,
+    required String tankOrBayCode,
+    required BulkContainerType containerType,
+    required String locationId,
+    required String unit,
+    required double capacity,
+    required double densityKgPerL,
+    required double litersPerCm,
+    required double defaultContainerSize,
+    required double minStock,
+    required double openingStock,
+    required String batchNo,
+    DateTime? expiryDate,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can add bulk items.';
+    }
+    final item = BulkItem(
+      id: _nextId('bk'),
+      code: code.trim().toUpperCase(),
+      name: name.trim(),
+      tankOrBayCode: tankOrBayCode.trim().toUpperCase(),
+      containerType: containerType,
+      locationId: locationId,
+      unit: unit.trim(),
+      capacity: capacity,
+      densityKgPerL: densityKgPerL,
+      litersPerCm: litersPerCm,
+      dipChart: const [],
+      defaultContainerSize: defaultContainerSize,
+      minStock: minStock,
+      systemStock: openingStock,
+      batchNo: batchNo.trim().isEmpty ? 'OPENING' : batchNo.trim(),
+      expiryDate: expiryDate,
+    );
+    _bulkItems.insert(0, item);
+    _appendAudit(
+      module: StockModule.bulk,
+      locationId: locationId,
+      action: 'BULK_ITEM_CREATED',
+      targetName: item.name,
+      beforeValue: '-',
+      afterValue:
+          '${SahibFormat.qty(openingStock, unit: unit)} in ${item.tankOrBayCode}',
+      reason: 'Added new bulk storage item',
+    );
+    notifyListeners();
+    return null;
+  }
+}
+
+class SahibScope extends InheritedNotifier<SahibController> {
+  const SahibScope({
+    super.key,
+    required SahibController controller,
+    required super.child,
+  }) : super(notifier: controller);
+
+  static SahibController of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<SahibScope>();
+    assert(scope != null, 'No SahibScope found in widget tree');
+    return scope!.notifier!;
+  }
+}

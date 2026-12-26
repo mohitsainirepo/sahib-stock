@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties and fill in your keystore values.
+# NEVER commit android/key.properties or your .jks keystore to git!
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=sahib_release
+storeFile=/absolute/path/to/sahib-release.jks
