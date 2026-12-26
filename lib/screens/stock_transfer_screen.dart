@@ -2,12 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/sahib_theme.dart';
 import '../core/utils/formatters.dart';
-import '../core/utils/responsive.dart';
 import '../models/app_models.dart';
 import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/doc_item_picker_sheet.dart';
+import '../widgets/series_number_field.dart';
 
 class StockTransferScreen extends StatefulWidget {
   const StockTransferScreen({super.key});
@@ -32,7 +32,6 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
     super.didChangeDependencies();
     if (!_initialized) {
       final ctrl = SahibScope.of(context);
-      _transferNoCtrl.text = ctrl.nextTransferNumber();
       final locs = ctrl.accessibleLocations;
       if (locs.isNotEmpty) {
         _sourceId = ctrl.selectedLocationId ?? locs.first.id;
@@ -201,26 +200,18 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                             v == null ? 'Select destination centre' : null,
                       ),
                       const SizedBox(height: 12),
-                      ResponsiveFormRow(
-                        breakpoint: 360,
-                        first: TextFormField(
-                          controller: _transferNoCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
-                            labelText: 'Transfer Slip No. *',
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Required'
-                              : null,
-                        ),
-                        second: TextFormField(
-                          controller: _vehicleCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
-                            labelText: 'Vehicle / Driver',
-                          ),
+                      SeriesNumberField(
+                        controller: _transferNoCtrl,
+                        seriesType: SeriesType.transfer,
+                        labelText: 'Transfer Slip No. *',
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _vehicleCtrl,
+                        textCapitalization: TextCapitalization.characters,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          labelText: 'Vehicle / Driver',
                         ),
                       ),
                     ],

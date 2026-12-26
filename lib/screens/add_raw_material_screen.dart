@@ -7,6 +7,8 @@ import '../models/app_models.dart';
 import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/series_number_field.dart';
+import '../widgets/supplier_picker_sheet.dart';
 
 class AddRawMaterialScreen extends StatefulWidget {
   const AddRawMaterialScreen({super.key, this.existingItem});
@@ -178,17 +180,13 @@ class _AddRawMaterialScreenState extends State<AddRawMaterialScreen> {
               icon: Icons.science_outlined,
               accentColor: pal.rawMaterial,
               children: [
-                TextFormField(
+                SeriesNumberField(
                   controller: _codeCtrl,
-                  textCapitalization: TextCapitalization.characters,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Item Code / SKU *',
-                    hintText: 'e.g., RM-TEC-110',
-                  ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Item code is required'
-                      : null,
+                  seriesType: SeriesType.rawSku,
+                  tag: _category.shortCode,
+                  labelText: 'Item Code / SKU *',
+                  hintText: 'e.g., RM-TEC-110',
+                  isEditing: _isEditing,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -338,20 +336,31 @@ class _AddRawMaterialScreenState extends State<AddRawMaterialScreen> {
                 TextFormField(
                   controller: _supplierCtrl,
                   textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Supplier Name',
                     hintText: 'e.g., Gujarat Agro Chem',
+                    suffixIcon: IconButton(
+                      tooltip: 'Choose from Suppliers',
+                      icon: const Icon(Icons.business_outlined),
+                      onPressed: () async {
+                        final picked = await showSupplierPickerSheet(context);
+                        if (picked != null && mounted) {
+                          setState(() => _supplierCtrl.text = picked.name);
+                        }
+                      },
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextFormField(
+                SeriesNumberField(
                   controller: _batchCtrl,
-                  textCapitalization: TextCapitalization.characters,
+                  seriesType: SeriesType.rawBatch,
+                  tag: _category.shortCode,
+                  labelText: 'Initial Batch / Lot No.',
+                  hintText: 'e.g., RMB-2612-001',
+                  required: false,
+                  isEditing: _isEditing,
                   textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(
-                    labelText: 'Initial Batch / Lot No.',
-                    hintText: 'e.g., CH-2612-A',
-                  ),
                 ),
                 const SizedBox(height: 12),
                 InkWell(

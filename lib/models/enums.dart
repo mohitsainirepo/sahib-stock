@@ -27,26 +27,28 @@ enum StockModule {
 }
 
 enum RawMaterialCategory {
-  technical('Technical'),
-  solvent('Solvent'),
-  emulsifier('Emulsifier'),
-  filler('Filler / Carrier'),
-  additive('Additive'),
-  packaging('Packaging');
+  technical('Technical', 'TEC'),
+  solvent('Solvent', 'SOL'),
+  emulsifier('Emulsifier', 'EMU'),
+  filler('Filler / Carrier', 'FIL'),
+  additive('Additive', 'ADD'),
+  packaging('Packaging', 'PKG');
 
-  const RawMaterialCategory(this.label);
+  const RawMaterialCategory(this.label, this.shortCode);
   final String label;
+  final String shortCode;
 }
 
 enum BulkContainerType {
-  tank('Storage Tank'),
-  ibc('IBC Tote'),
-  drum('Drum'),
-  silo('Silo'),
-  loose('Loose / Stack');
+  tank('Storage Tank', 'TNK'),
+  ibc('IBC Tote', 'IBC'),
+  drum('Drum', 'DRM'),
+  silo('Silo', 'SLO'),
+  loose('Loose / Stack', 'LSE');
 
-  const BulkContainerType(this.label);
+  const BulkContainerType(this.label, this.shortCode);
   final String label;
+  final String shortCode;
 }
 
 enum DocumentType {
@@ -86,4 +88,50 @@ enum ApprovalStatus {
 
   const ApprovalStatus(this.label);
   final String label;
+}
+
+enum SeriesType {
+  rawSku('Raw Material SKU', 'Used when adding new Raw Materials'),
+  bulkSku('Bulk Product SKU', 'Used when adding new Bulk Products / Tanks'),
+  rawBatch('Raw Material Batch', 'Internal batch / lot number on Raw Mat. & MRN'),
+  productionBatch('Production / Bulk Batch', 'Used for Bulk products & Prod. Issues'),
+  mrn('MRN Voucher No.', 'Multi-item Material Receipt Notes'),
+  transfer('Stock Transfer No.', 'Inter-centre Stock Transfer slips'),
+  productionIssue('Prod. Issue Slip No.', 'Issues strictly for Production');
+
+  const SeriesType(this.label, this.description);
+  final String label;
+  final String description;
+}
+
+enum SeriesMode {
+  auto('Auto'),
+  manual('Manual');
+
+  const SeriesMode(this.label);
+  final String label;
+}
+
+enum SeriesDateFormat {
+  none('None', ''),
+  yyyy('YYYY', '2026'),
+  yyMm('YYMM', '2612'),
+  yyMmDd('YYMMDD', '261226');
+
+  const SeriesDateFormat(this.label, this.example);
+  final String label;
+  final String example;
+
+  String format(DateTime dt) {
+    final y4 = dt.year.toString().padLeft(4, '0');
+    final y2 = (dt.year % 100).toString().padLeft(2, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return switch (this) {
+      none => '',
+      yyyy => y4,
+      yyMm => '$y2$m',
+      yyMmDd => '$y2$m$d',
+    };
+  }
 }

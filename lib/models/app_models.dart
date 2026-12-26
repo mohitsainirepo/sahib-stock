@@ -78,6 +78,209 @@ class StockLocation {
   }
 }
 
+/// Vendor / Supplier master record with optional GST metadata.
+class Supplier {
+  const Supplier({
+    required this.id,
+    required this.name,
+    this.tradeName = '',
+    this.gstin = '',
+    this.pan = '',
+    this.stateCode = '',
+    this.stateName = '',
+    this.address = '',
+    this.city = '',
+    this.pincode = '',
+    this.contactPerson = '',
+    this.phone = '',
+    this.email = '',
+    this.notes = '',
+    this.isGstVerified = false,
+  });
+
+  final String id;
+  final String name;
+  final String tradeName;
+  final String gstin;
+  final String pan;
+  final String stateCode;
+  final String stateName;
+  final String address;
+  final String city;
+  final String pincode;
+  final String contactPerson;
+  final String phone;
+  final String email;
+  final String notes;
+  final bool isGstVerified;
+
+  bool get hasGstin => gstin.trim().isNotEmpty;
+
+  String get displaySubtitle {
+    final parts = <String>[];
+    if (city.trim().isNotEmpty) parts.add(city.trim());
+    if (stateName.trim().isNotEmpty &&
+        !city.toLowerCase().contains(stateName.toLowerCase())) {
+      parts.add(stateName.trim());
+    }
+    if (contactPerson.trim().isNotEmpty) parts.add(contactPerson.trim());
+    return parts.isEmpty ? 'No location details' : parts.join(' · ');
+  }
+
+  Supplier copyWith({
+    String? name,
+    String? tradeName,
+    String? gstin,
+    String? pan,
+    String? stateCode,
+    String? stateName,
+    String? address,
+    String? city,
+    String? pincode,
+    String? contactPerson,
+    String? phone,
+    String? email,
+    String? notes,
+    bool? isGstVerified,
+  }) {
+    return Supplier(
+      id: id,
+      name: name ?? this.name,
+      tradeName: tradeName ?? this.tradeName,
+      gstin: gstin ?? this.gstin,
+      pan: pan ?? this.pan,
+      stateCode: stateCode ?? this.stateCode,
+      stateName: stateName ?? this.stateName,
+      address: address ?? this.address,
+      city: city ?? this.city,
+      pincode: pincode ?? this.pincode,
+      contactPerson: contactPerson ?? this.contactPerson,
+      phone: phone ?? this.phone,
+      email: email ?? this.email,
+      notes: notes ?? this.notes,
+      isGstVerified: isGstVerified ?? this.isGstVerified,
+    );
+  }
+}
+
+/// Configuration for automatic / manual numbering series (SKU, Batch, Vouchers).
+class NumberSeriesConfig {
+  const NumberSeriesConfig({
+    required this.type,
+    required this.mode,
+    required this.prefix,
+    this.separator = '-',
+    this.includeTag = false,
+    this.dateFormat = SeriesDateFormat.none,
+    required this.nextSequence,
+    this.padding = 3,
+    this.suffix = '',
+    this.allowOverride = true,
+  });
+
+  final SeriesType type;
+  final SeriesMode mode;
+  final String prefix;
+  final String separator;
+  final bool includeTag;
+  final SeriesDateFormat dateFormat;
+  final int nextSequence;
+  final int padding;
+  final String suffix;
+  final bool allowOverride;
+
+  String formatNumber({String? tag, DateTime? date, int? sequence}) {
+    final dt = date ?? DateTime.now();
+    final seqNum = sequence ?? nextSequence;
+    final parts = <String>[];
+
+    final cleanPrefix = prefix.trim().toUpperCase();
+    if (cleanPrefix.isNotEmpty) parts.add(cleanPrefix);
+
+    if (includeTag && tag != null && tag.trim().isNotEmpty) {
+      parts.add(tag.trim().toUpperCase());
+    }
+
+    final datePart = dateFormat.format(dt);
+    if (datePart.isNotEmpty) parts.add(datePart);
+
+    parts.add(seqNum.toString().padLeft(padding.clamp(2, 6), '0'));
+
+    final cleanSuffix = suffix.trim().toUpperCase();
+    if (cleanSuffix.isNotEmpty) parts.add(cleanSuffix);
+
+    return parts.join(separator);
+  }
+
+  Map<String, dynamic> toJson() => {
+        'type': type.name,
+        'mode': mode.name,
+        'prefix': prefix,
+        'separator': separator,
+        'includeTag': includeTag,
+        'dateFormat': dateFormat.name,
+        'nextSequence': nextSequence,
+        'padding': padding,
+        'suffix': suffix,
+        'allowOverride': allowOverride,
+      };
+
+  factory NumberSeriesConfig.fromJson(Map<String, dynamic> json) {
+    final typeName = json['type']?.toString() ?? '';
+    final type = SeriesType.values.firstWhere(
+      (e) => e.name == typeName,
+      orElse: () => SeriesType.rawSku,
+    );
+    final modeName = json['mode']?.toString() ?? '';
+    final mode = SeriesMode.values.firstWhere(
+      (e) => e.name == modeName,
+      orElse: () => SeriesMode.auto,
+    );
+    final dateName = json['dateFormat']?.toString() ?? '';
+    final dateFmt = SeriesDateFormat.values.firstWhere(
+      (e) => e.name == dateName,
+      orElse: () => SeriesDateFormat.none,
+    );
+    return NumberSeriesConfig(
+      type: type,
+      mode: mode,
+      prefix: json['prefix']?.toString() ?? 'ID',
+      separator: json['separator']?.toString() ?? '-',
+      includeTag: json['includeTag'] == true,
+      dateFormat: dateFmt,
+      nextSequence: (json['nextSequence'] as num?)?.toInt() ?? 1,
+      padding: ((json['padding'] as num?)?.toInt() ?? 3).clamp(2, 6),
+      suffix: json['suffix']?.toString() ?? '',
+      allowOverride: json['allowOverride'] != false,
+    );
+  }
+
+  NumberSeriesConfig copyWith({
+    SeriesMode? mode,
+    String? prefix,
+    String? separator,
+    bool? includeTag,
+    SeriesDateFormat? dateFormat,
+    int? nextSequence,
+    int? padding,
+    String? suffix,
+    bool? allowOverride,
+  }) {
+    return NumberSeriesConfig(
+      type: type,
+      mode: mode ?? this.mode,
+      prefix: prefix ?? this.prefix,
+      separator: separator ?? this.separator,
+      includeTag: includeTag ?? this.includeTag,
+      dateFormat: dateFormat ?? this.dateFormat,
+      nextSequence: nextSequence ?? this.nextSequence,
+      padding: padding ?? this.padding,
+      suffix: suffix ?? this.suffix,
+      allowOverride: allowOverride ?? this.allowOverride,
+    );
+  }
+}
+
 class DipPoint {
   const DipPoint({required this.cm, required this.liters});
 

@@ -300,9 +300,19 @@ class _DocItemPickerSheetState extends State<_DocItemPickerSheet> {
                     child: TextField(
                       controller: _batchCtrl,
                       textCapitalization: TextCapitalization.characters,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Batch No.',
                         isDense: true,
+                        suffixIcon: IconButton(
+                          tooltip: 'Auto-generate batch no.',
+                          icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+                          onPressed: () {
+                            final next = _module == StockModule.bulk
+                                ? ctrl.nextProductionBatch()
+                                : ctrl.nextRawBatch();
+                            setState(() => _batchCtrl.text = next);
+                          },
+                        ),
                       ),
                     ),
                   ),

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sahib_stock/app.dart';
 import 'package:sahib_stock/core/services/app_updater_service.dart';
+import 'package:sahib_stock/core/services/gst_lookup_service.dart';
 import 'package:sahib_stock/core/utils/responsive.dart';
 import 'package:sahib_stock/core/utils/stock_calculator.dart';
 import 'package:sahib_stock/models/app_models.dart';
@@ -410,11 +411,139 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Suppliers (GST)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add Supplier'), findsOneWidget);
+    await tester.tap(find.text('Add Supplier'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fetch by GST'), findsOneWidget);
+    expect(find.text('Manual Add'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Number Series & GST API'));
+    await tester.pumpAndSettle();
+    expect(find.text('SKU, Batch & Voucher Series'), findsOneWidget);
+    await tester.tap(find.text('Raw Material SKU'));
+    await tester.pumpAndSettle();
+    expect(find.text('LIVE PREVIEW'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, -150));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Users & Roles'));
     await tester.pumpAndSettle();
     expect(find.text('Add User'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  group('GST Lookup, Suppliers & Number Series', () {
+    test('GstLookupService validates Mod-36 checksum and decodes state/PAN', () {
+      final valid = GstLookupService.withValidCheckDigit('03AAACS5678B1Z');
+      expect(GstLookupService.validateGstin(valid), isNull);
+      final decoded = GstLookupService.decode(valid);
+      expect(decoded, isNotNull);
+      expect(decoded!.stateCode, '03');
+      expect(decoded.stateName, 'Punjab');
+      expect(decoded.pan, 'AAACS5678B');
+      expect(decoded.entityType, 'Company');
+
+      final tampered = '${valid.substring(0, 14)}${valid[14] == '0' ? '1' : '0'}';
+      expect(GstLookupService.validateGstin(tampered), isNotNull);
+    });
+
+    test('GstLookupService parses standard live API JSON response', () {
+      final valid = GstLookupService.withValidCheckDigit('24AABCG1234A1Z');
+      final decoded = GstLookupService.decode(valid)!;
+      final res = GstLookupService.parseApiResponse(
+        '{"data":{"lgnm":"Agro Test Pvt Ltd","tradeNam":"Agro Test","sts":"Active","pradr":{"addr":{"bno":"12","st":"GIDC","dst":"Ankleshwar","stcd":"Gujarat","pncd":"393002"}}}}',
+        decoded,
+      );
+      expect(res, isNotNull);
+      expect(res!.fromLiveApi, isTrue);
+      expect(res.legalName, 'Agro Test Pvt Ltd');
+      expect(res.city, 'Ankleshwar');
+      expect(res.pincode, '393002');
+    });
+
+    test('Supplier CRUD logs audit trail and prevents duplicate GSTIN', () {
+      final ctrl = SahibController();
+      expect(
+        ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
+        isNull,
+      );
+      final initialCount = ctrl.allSuppliers.length;
+      final gstin = GstLookupService.withValidCheckDigit('03AABCP9999K1Z');
+
+      expect(
+        ctrl.addSupplier(
+          name: 'Punjab Agro Solvents',
+          gstin: gstin,
+          city: 'Ludhiana',
+          isGstVerified: true,
+        ),
+        isNull,
+      );
+      expect(ctrl.allSuppliers.length, initialCount + 1);
+      expect(
+        ctrl.addSupplier(name: 'Dup GST Supplier', gstin: gstin),
+        isNotNull,
+      );
+
+      final added = ctrl.findSupplierByName('Punjab Agro Solvents')!;
+      expect(
+        ctrl.updateSupplier(
+          id: added.id,
+          name: 'Punjab Agro Solvents LLP',
+          gstin: gstin,
+          city: 'Jalandhar',
+        ),
+        isNull,
+      );
+      expect(
+        ctrl.deleteSupplier(
+          ctrl.findSupplierByName('Punjab Agro Solvents LLP')!,
+        ),
+        isNull,
+      );
+      expect(ctrl.allSuppliers.length, initialCount);
+    });
+
+    test('Number series auto-generates and increments sequence on save', () {
+      final ctrl = SahibController();
+      expect(
+        ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
+        isNull,
+      );
+      final firstSku = ctrl.nextRawSku(categoryCode: 'TEC');
+      expect(firstSku, 'RM-TEC-701');
+      final firstBatch = ctrl.nextRawBatch();
+
+      expect(
+        ctrl.addRawMaterial(
+          code: firstSku,
+          name: 'Test Technical',
+          category: RawMaterialCategory.technical,
+          locationId: 'loc_ldh',
+          unit: 'kg',
+          defaultPackSize: 50,
+          defaultTareKg: 1,
+          minStock: 100,
+          openingStock: 500,
+          supplier: 'Gujarat Agro Chem',
+          batchNo: firstBatch,
+        ),
+        isNull,
+      );
+      expect(ctrl.nextRawSku(categoryCode: 'TEC'), 'RM-TEC-702');
+      expect(ctrl.nextRawBatch(), isNot(firstBatch));
+    });
   });
 }

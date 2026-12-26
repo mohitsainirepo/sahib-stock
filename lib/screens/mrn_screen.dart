@@ -2,12 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/sahib_theme.dart';
 import '../core/utils/formatters.dart';
-import '../core/utils/responsive.dart';
 import '../models/app_models.dart';
 import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/doc_item_picker_sheet.dart';
+import '../widgets/series_number_field.dart';
+import '../widgets/supplier_picker_sheet.dart';
 
 class MrnScreen extends StatefulWidget {
   const MrnScreen({super.key});
@@ -25,6 +26,7 @@ class _MrnScreenState extends State<MrnScreen> {
   final _notesCtrl = TextEditingController();
 
   String? _locationId;
+  Supplier? _selectedSupplier;
   MrnQcStatus _qcStatus = MrnQcStatus.accepted;
   final List<DocumentLineItem> _lines = [];
   bool _initialized = false;
@@ -34,7 +36,6 @@ class _MrnScreenState extends State<MrnScreen> {
     super.didChangeDependencies();
     if (!_initialized) {
       final ctrl = SahibScope.of(context);
-      _mrnNoCtrl.text = ctrl.nextMrnNumber();
       final locs = ctrl.accessibleLocations;
       if (locs.isNotEmpty) {
         _locationId = ctrl.selectedLocationId ?? locs.first.id;
@@ -159,37 +160,65 @@ class _MrnScreenState extends State<MrnScreen> {
                   },
                 ),
                 const SizedBox(height: 12),
-                ResponsiveFormRow(
-                  breakpoint: 360,
-                  first: TextFormField(
-                    controller: _mrnNoCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(labelText: 'MRN No. *'),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Required' : null,
-                  ),
-                  second: TextFormField(
-                    controller: _invoiceCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Invoice / Challan',
-                    ),
+                SeriesNumberField(
+                  controller: _mrnNoCtrl,
+                  seriesType: SeriesType.mrn,
+                  labelText: 'MRN No. *',
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _invoiceCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Invoice / Challan',
                   ),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _supplierCtrl,
                   textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
+                  onChanged: (v) {
+                    if (_selectedSupplier != null &&
+                        v.trim() != _selectedSupplier!.name) {
+                      setState(() => _selectedSupplier = null);
+                    }
+                  },
+                  decoration: InputDecoration(
                     labelText: 'Supplier / Source Party *',
-                    hintText: 'e.g., HPCL Specialties',
+                    hintText: 'Tap icon to pick or type manually',
+                    suffixIcon: IconButton(
+                      tooltip: 'Choose Supplier / Fetch GST',
+                      icon: const Icon(Icons.business_outlined),
+                      onPressed: () async {
+                        final picked = await showSupplierPickerSheet(context);
+                        if (picked != null && mounted) {
+                          setState(() {
+                            _selectedSupplier = picked;
+                            _supplierCtrl.text = picked.name;
+                          });
+                        }
+                      },
+                    ),
                   ),
                   validator: (v) => (v == null || v.trim().isEmpty)
                       ? 'Supplier is required'
                       : null,
                 ),
+                if (_selectedSupplier != null &&
+                    _selectedSupplier!.hasGstin) ...[
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: StatusBadge(
+                      label:
+                          'GSTIN: ${_selectedSupplier!.gstin}${_selectedSupplier!.stateName.isEmpty ? '' : ' · ${_selectedSupplier!.stateName}'}',
+                      backgroundColor: pal.successSoft,
+                      textColor: pal.success,
+                      icon: Icons.verified_outlined,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _vehicleCtrl,

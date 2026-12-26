@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/services/gst_lookup_service.dart';
 import '../core/theme/sahib_theme.dart';
 import '../core/utils/formatters.dart';
 import '../models/app_models.dart';
@@ -10,6 +13,8 @@ import 'seed_data.dart';
 class SahibController extends ChangeNotifier {
   SahibController() {
     _locations = List.of(SeedData.locations);
+    _suppliers = List.of(SeedData.suppliers);
+    _numberSeries = Map.of(SeedData.defaultNumberSeries);
     _users = List.of(SeedData.users);
     _rawMaterials = List.of(SeedData.rawMaterials);
     _bulkItems = List.of(SeedData.bulkItems);
@@ -20,6 +25,8 @@ class SahibController extends ChangeNotifier {
   }
 
   late final List<StockLocation> _locations;
+  late List<Supplier> _suppliers;
+  late Map<SeriesType, NumberSeriesConfig> _numberSeries;
   late List<AppUser> _users;
   late List<RawMaterialItem> _rawMaterials;
   late List<BulkItem> _bulkItems;
@@ -40,6 +47,8 @@ class SahibController extends ChangeNotifier {
   String _defaultRawUnit = 'kg';
   bool _showLowStockBadges = true;
   bool _autoCheckUpdates = true;
+  String _gstApiUrl = '';
+  String _gstApiKey = '';
 
   AppUser? get currentUser => _currentUser;
   bool get isAuthenticated => _currentUser != null;
@@ -52,6 +61,21 @@ class SahibController extends ChangeNotifier {
   String get defaultRawUnit => _defaultRawUnit;
   bool get showLowStockBadges => _showLowStockBadges;
   bool get autoCheckUpdates => _autoCheckUpdates;
+  String get gstApiUrl => _gstApiUrl;
+  String get gstApiKey => _gstApiKey;
+  bool get hasGstApiConfigured => _gstApiUrl.trim().isNotEmpty;
+
+  List<Supplier> get allSuppliers {
+    final list = List.of(_suppliers);
+    list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return list;
+  }
+
+  NumberSeriesConfig seriesConfig(SeriesType type) =>
+      _numberSeries[type] ?? SeedData.defaultNumberSeries[type]!;
+
+  List<NumberSeriesConfig> get allNumberSeries =>
+      SeriesType.values.map(seriesConfig).toList();
 
   Future<void> loadPreferences() async {
     try {
@@ -76,6 +100,21 @@ class SahibController extends ChangeNotifier {
       _defaultRawUnit = prefs.getString('defaultRawUnit') ?? 'kg';
       _showLowStockBadges = prefs.getBool('showLowStockBadges') ?? true;
       _autoCheckUpdates = prefs.getBool('autoCheckUpdates') ?? true;
+      _gstApiUrl = prefs.getString('gstApiUrl') ?? '';
+      _gstApiKey = prefs.getString('gstApiKey') ?? '';
+      final seriesRaw = prefs.getString('numberSeriesJson');
+      if (seriesRaw != null && seriesRaw.isNotEmpty) {
+        final decoded = jsonDecode(seriesRaw);
+        if (decoded is Map<String, dynamic>) {
+          for (final entry in decoded.entries) {
+            if (entry.value is Map<String, dynamic>) {
+              final cfg =
+                  NumberSeriesConfig.fromJson(entry.value as Map<String, dynamic>);
+              _numberSeries[cfg.type] = cfg;
+            }
+          }
+        }
+      }
       notifyListeners();
     } catch (_) {
       // Gracefully keep defaults in test or restricted environments
@@ -354,11 +393,47 @@ class SahibController extends ChangeNotifier {
     );
   }
 
-  String nextMrnNumber() => 'MRN-${DateTime.now().year}-${420 + _movements.length}';
-  String nextTransferNumber() =>
-      'TRF-${DateTime.now().year}-${101 + _movements.length}';
-  String nextIssueNumber() =>
-      'ISS-${DateTime.now().year}-${905 + _movements.length}';
+  String previewSeriesNumber(SeriesType type, {String? tag}) =>
+      seriesConfig(type).formatNumber(tag: tag);
+
+  bool isSeriesAuto(SeriesType type) => seriesConfig(type).mode == SeriesMode.auto;
+
+  void _saveNumberSeries() {
+    final map = <String, dynamic>{
+      for (final entry in _numberSeries.entries)
+        entry.key.name: entry.value.toJson(),
+    };
+    _savePref((p) => p.setString('numberSeriesJson', jsonEncode(map)));
+  }
+
+  /// Increments the sequence counter when the submitted value matches the auto-generated
+  /// preview for [type] (or whenever [forceAdvance] is true).
+  void _consumeSeriesIfAuto(
+    SeriesType type,
+    String submittedValue, {
+    String? tag,
+    bool forceAdvance = false,
+  }) {
+    final cfg = seriesConfig(type);
+    final trimmed = submittedValue.trim().toUpperCase();
+    final expected = cfg.formatNumber(tag: tag).toUpperCase();
+    if (forceAdvance || (cfg.mode == SeriesMode.auto && trimmed == expected)) {
+      _numberSeries[type] = cfg.copyWith(nextSequence: cfg.nextSequence + 1);
+      _saveNumberSeries();
+    }
+  }
+
+  String nextRawSku({String? categoryCode}) =>
+      previewSeriesNumber(SeriesType.rawSku, tag: categoryCode);
+  String nextBulkSku({String? containerCode}) =>
+      previewSeriesNumber(SeriesType.bulkSku, tag: containerCode);
+  String nextRawBatch({String? categoryCode}) =>
+      previewSeriesNumber(SeriesType.rawBatch, tag: categoryCode);
+  String nextProductionBatch({String? tag}) =>
+      previewSeriesNumber(SeriesType.productionBatch, tag: tag);
+  String nextMrnNumber() => previewSeriesNumber(SeriesType.mrn);
+  String nextTransferNumber() => previewSeriesNumber(SeriesType.transfer);
+  String nextIssueNumber() => previewSeriesNumber(SeriesType.productionIssue);
 
   RawMaterialItem? findRawMaterialByCodeAt(String code, String locationId) {
     final normalized = code.trim().toUpperCase();
@@ -553,6 +628,10 @@ class SahibController extends ChangeNotifier {
         createdAt: now,
       ),
     );
+    _consumeSeriesIfAuto(SeriesType.mrn, ref);
+    for (final line in recordedLines) {
+      _consumeSeriesIfAuto(SeriesType.rawBatch, line.batchNo);
+    }
     notifyListeners();
     return null;
   }
@@ -879,6 +958,7 @@ class SahibController extends ChangeNotifier {
         createdAt: now,
       ),
     );
+    _consumeSeriesIfAuto(SeriesType.transfer, ref);
     notifyListeners();
     return null;
   }
@@ -1059,6 +1139,10 @@ class SahibController extends ChangeNotifier {
         createdAt: now,
       ),
     );
+    _consumeSeriesIfAuto(SeriesType.productionIssue, ref);
+    if (batchLabel.isNotEmpty) {
+      _consumeSeriesIfAuto(SeriesType.productionBatch, batchLabel);
+    }
     notifyListeners();
     return null;
   }
@@ -1826,6 +1910,16 @@ class SahibController extends ChangeNotifier {
           '${SahibFormat.qty(openingStock, unit: unit)} (${category.label})',
       reason: 'Added new raw material master item',
     );
+    _consumeSeriesIfAuto(
+      SeriesType.rawSku,
+      item.code,
+      tag: category.shortCode,
+    );
+    _consumeSeriesIfAuto(
+      SeriesType.rawBatch,
+      item.batchNo,
+      tag: category.shortCode,
+    );
     notifyListeners();
     return null;
   }
@@ -1878,6 +1972,16 @@ class SahibController extends ChangeNotifier {
       afterValue:
           '${SahibFormat.qty(openingStock, unit: unit)} in ${item.tankOrBayCode}',
       reason: 'Added new bulk storage item',
+    );
+    _consumeSeriesIfAuto(
+      SeriesType.bulkSku,
+      item.code,
+      tag: containerType.shortCode,
+    );
+    _consumeSeriesIfAuto(
+      SeriesType.productionBatch,
+      item.batchNo,
+      tag: containerType.shortCode,
     );
     notifyListeners();
     return null;
@@ -2296,6 +2400,274 @@ class SahibController extends ChangeNotifier {
       beforeValue: target.role.label,
       afterValue: 'Removed',
       reason: 'Admin removed user account',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  // ==================== SUPPLIERS CRUD ====================
+
+  Supplier? findSupplierByName(String name) {
+    final normalized = name.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    for (final s in _suppliers) {
+      if (s.name.toLowerCase() == normalized ||
+          s.tradeName.toLowerCase() == normalized) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  String? addSupplier({
+    required String name,
+    String tradeName = '',
+    String gstin = '',
+    String pan = '',
+    String stateCode = '',
+    String stateName = '',
+    String address = '',
+    String city = '',
+    String pincode = '',
+    String contactPerson = '',
+    String phone = '',
+    String email = '',
+    String notes = '',
+    bool isGstVerified = false,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can add suppliers.';
+    }
+    final cleanName = name.trim();
+    if (cleanName.length < 2) {
+      return 'Supplier name must be at least 2 characters.';
+    }
+    final cleanGstin = GstLookupService.normalize(gstin);
+    if (cleanGstin.isNotEmpty) {
+      final gstErr = GstLookupService.validateGstin(cleanGstin);
+      if (gstErr != null) return gstErr;
+      final dupGstin = _suppliers.any((s) => s.gstin == cleanGstin);
+      if (dupGstin) {
+        return 'A supplier with GSTIN $cleanGstin already exists.';
+      }
+    }
+    final dupName = _suppliers.any(
+      (s) => s.name.toLowerCase() == cleanName.toLowerCase(),
+    );
+    if (dupName) return 'A supplier named "$cleanName" already exists.';
+
+    final decoded =
+        cleanGstin.isNotEmpty ? GstLookupService.decode(cleanGstin) : null;
+    final sup = Supplier(
+      id: _nextId('sup'),
+      name: cleanName,
+      tradeName: tradeName.trim(),
+      gstin: cleanGstin,
+      pan: pan.trim().isNotEmpty ? pan.trim().toUpperCase() : (decoded?.pan ?? ''),
+      stateCode: stateCode.trim().isNotEmpty
+          ? stateCode.trim()
+          : (decoded?.stateCode ?? ''),
+      stateName: stateName.trim().isNotEmpty
+          ? stateName.trim()
+          : (decoded?.stateName ?? ''),
+      address: address.trim(),
+      city: city.trim(),
+      pincode: pincode.trim(),
+      contactPerson: contactPerson.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      notes: notes.trim(),
+      isGstVerified: isGstVerified || (decoded?.isChecksumValid ?? false),
+    );
+    _suppliers.insert(0, sup);
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'SUPPLIER_ADDED',
+      targetName: sup.name,
+      beforeValue: '-',
+      afterValue: sup.hasGstin ? 'GSTIN ${sup.gstin}' : 'Unregistered',
+      reason: isGstVerified
+          ? 'Added supplier via GST fetch'
+          : 'Manually added supplier',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? updateSupplier({
+    required String id,
+    required String name,
+    String tradeName = '',
+    String gstin = '',
+    String pan = '',
+    String stateCode = '',
+    String stateName = '',
+    String address = '',
+    String city = '',
+    String pincode = '',
+    String contactPerson = '',
+    String phone = '',
+    String email = '',
+    String notes = '',
+    bool? isGstVerified,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can edit suppliers.';
+    }
+    final idx = _suppliers.indexWhere((s) => s.id == id);
+    if (idx == -1) return 'Supplier not found.';
+    final cleanName = name.trim();
+    if (cleanName.length < 2) {
+      return 'Supplier name must be at least 2 characters.';
+    }
+    final cleanGstin = GstLookupService.normalize(gstin);
+    if (cleanGstin.isNotEmpty) {
+      final gstErr = GstLookupService.validateGstin(cleanGstin);
+      if (gstErr != null) return gstErr;
+      final dupGstin =
+          _suppliers.any((s) => s.id != id && s.gstin == cleanGstin);
+      if (dupGstin) {
+        return 'Another supplier already uses GSTIN $cleanGstin.';
+      }
+    }
+    final dupName = _suppliers.any(
+      (s) => s.id != id && s.name.toLowerCase() == cleanName.toLowerCase(),
+    );
+    if (dupName) return 'Another supplier already has the name "$cleanName".';
+
+    final old = _suppliers[idx];
+    final decoded =
+        cleanGstin.isNotEmpty ? GstLookupService.decode(cleanGstin) : null;
+    final updated = old.copyWith(
+      name: cleanName,
+      tradeName: tradeName.trim(),
+      gstin: cleanGstin,
+      pan: pan.trim().isNotEmpty ? pan.trim().toUpperCase() : (decoded?.pan ?? ''),
+      stateCode: stateCode.trim().isNotEmpty
+          ? stateCode.trim()
+          : (decoded?.stateCode ?? ''),
+      stateName: stateName.trim().isNotEmpty
+          ? stateName.trim()
+          : (decoded?.stateName ?? ''),
+      address: address.trim(),
+      city: city.trim(),
+      pincode: pincode.trim(),
+      contactPerson: contactPerson.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      notes: notes.trim(),
+      isGstVerified:
+          isGstVerified ?? (cleanGstin.isNotEmpty && (decoded?.isChecksumValid ?? false)),
+    );
+    _suppliers[idx] = updated;
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'SUPPLIER_UPDATED',
+      targetName: updated.name,
+      beforeValue: old.hasGstin ? '${old.name} (${old.gstin})' : old.name,
+      afterValue: updated.hasGstin
+          ? '${updated.name} (${updated.gstin})'
+          : updated.name,
+      reason: 'Updated supplier master record',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? deleteSupplier(Supplier sup) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can delete suppliers.';
+    }
+    _suppliers.removeWhere((s) => s.id == sup.id);
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'SUPPLIER_DELETED',
+      targetName: sup.name,
+      beforeValue: sup.hasGstin ? 'GSTIN ${sup.gstin}' : 'Unregistered',
+      afterValue: 'Deleted',
+      reason: 'Removed supplier from master list',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  // ==================== NUMBER SERIES & GST API ====================
+
+  String? updateNumberSeries(NumberSeriesConfig updated) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can edit numbering series.';
+    }
+    if (updated.nextSequence < 1) {
+      return 'Next sequence number must be at least 1.';
+    }
+    final old = seriesConfig(updated.type);
+    _numberSeries[updated.type] = updated;
+    _saveNumberSeries();
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'SERIES_CONFIG_UPDATED',
+      targetName: updated.type.label,
+      beforeValue: '${old.mode.label} · ${old.formatNumber(tag: 'TAG')}',
+      afterValue: '${updated.mode.label} · ${updated.formatNumber(tag: 'TAG')}',
+      reason: 'Updated numbering series configuration',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? resetNumberSeriesDefaults() {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can reset numbering series.';
+    }
+    _numberSeries = Map.of(SeedData.defaultNumberSeries);
+    _saveNumberSeries();
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'SERIES_CONFIG_RESET',
+      targetName: 'All Number Series',
+      beforeValue: 'Custom',
+      afterValue: 'Factory Defaults',
+      reason: 'Reset all SKU, Batch & Voucher series to defaults',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? setGstApiConfig({required String urlTemplate, required String apiKey}) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can update GST API settings.';
+    }
+    final cleanUrl = urlTemplate.trim();
+    if (cleanUrl.isNotEmpty &&
+        !cleanUrl.startsWith('http://') &&
+        !cleanUrl.startsWith('https://')) {
+      return 'API URL must start with https:// or http://';
+    }
+    _gstApiUrl = cleanUrl;
+    _gstApiKey = apiKey.trim();
+    _savePref((p) {
+      p.setString('gstApiUrl', _gstApiUrl);
+      p.setString('gstApiKey', _gstApiKey);
+    });
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'GST_API_UPDATED',
+      targetName: 'GST Lookup API',
+      beforeValue: '-',
+      afterValue: _gstApiUrl.isEmpty ? 'Local decoder only' : 'Live API configured',
+      reason: 'Updated GST fetch API configuration',
     );
     notifyListeners();
     return null;

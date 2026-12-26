@@ -7,6 +7,8 @@ import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/update_dialog.dart';
 import 'locations_screen.dart';
+import 'number_series_screen.dart';
+import 'suppliers_screen.dart';
 import 'user_management_screen.dart';
 
 class SettingsProfileScreen extends StatefulWidget {
@@ -247,6 +249,66 @@ class _SettingsProfileScreenState extends State<SettingsProfileScreen> {
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => const LocationsScreen(),
+                    ),
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: pal.successSoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.business_outlined,
+                      size: 20,
+                      color: pal.success,
+                    ),
+                  ),
+                  title: const Text(
+                    'Suppliers (GST)',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    '${ctrl.allSuppliers.length} suppliers · Fetch by GST or add manually',
+                    style: TextStyle(fontSize: 12, color: pal.textSecondary),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SuppliersScreen(),
+                    ),
+                  ),
+                ),
+                const Divider(),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: pal.warningSoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.tag_rounded,
+                      size: 20,
+                      color: pal.warning,
+                    ),
+                  ),
+                  title: const Text(
+                    'Number Series & GST API',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    'Auto/Manual SKU, batch, MRN, transfer & issue series',
+                    style: TextStyle(fontSize: 12, color: pal.textSecondary),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const NumberSeriesScreen(),
                     ),
                   ),
                 ),

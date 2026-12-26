@@ -2,12 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/sahib_theme.dart';
 import '../core/utils/formatters.dart';
-import '../core/utils/responsive.dart';
 import '../models/app_models.dart';
 import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/doc_item_picker_sheet.dart';
+import '../widgets/series_number_field.dart';
 
 class ProductionIssueScreen extends StatefulWidget {
   const ProductionIssueScreen({super.key});
@@ -40,7 +40,6 @@ class _ProductionIssueScreenState extends State<ProductionIssueScreen> {
     super.didChangeDependencies();
     if (!_initialized) {
       final ctrl = SahibScope.of(context);
-      _issueNoCtrl.text = ctrl.nextIssueNumber();
       final locs = ctrl.accessibleLocations;
       if (locs.isNotEmpty) {
         _locationId = ctrl.selectedLocationId ?? locs.first.id;
@@ -159,30 +158,17 @@ class _ProductionIssueScreenState extends State<ProductionIssueScreen> {
                   },
                 ),
                 const SizedBox(height: 12),
-                ResponsiveFormRow(
-                  breakpoint: 360,
-                  first: TextFormField(
-                    controller: _issueNoCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Issue Slip No. *',
-                    ),
-                    validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Required' : null,
-                  ),
-                  second: TextFormField(
-                    controller: _batchCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Prod. Batch No. *',
-                      hintText: 'PROD-CH20-92',
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Enter batch no.'
-                        : null,
-                  ),
+                SeriesNumberField(
+                  controller: _issueNoCtrl,
+                  seriesType: SeriesType.productionIssue,
+                  labelText: 'Issue Slip No. *',
+                ),
+                const SizedBox(height: 12),
+                SeriesNumberField(
+                  controller: _batchCtrl,
+                  seriesType: SeriesType.productionBatch,
+                  labelText: 'Prod. Batch No. *',
+                  hintText: 'PRD-2612-092',
                 ),
                 const SizedBox(height: 12),
                 TextFormField(

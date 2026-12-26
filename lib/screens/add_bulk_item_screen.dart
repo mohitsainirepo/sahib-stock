@@ -7,6 +7,7 @@ import '../models/app_models.dart';
 import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/series_number_field.dart';
 
 class AddBulkItemScreen extends StatefulWidget {
   const AddBulkItemScreen({super.key, this.existingItem});
@@ -190,29 +191,39 @@ class _AddBulkItemScreenState extends State<AddBulkItemScreen> {
               children: [
                 ResponsiveFormRow(
                   breakpoint: 360,
-                  first: TextFormField(
+                  first: SeriesNumberField(
                     controller: _codeCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Bulk Code *',
-                      hintText: 'BK-HRB-09',
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Required'
-                        : null,
+                    seriesType: SeriesType.bulkSku,
+                    tag: _containerType.shortCode,
+                    labelText: 'Bulk Code / SKU *',
+                    hintText: 'BK-TNK-10',
+                    isEditing: _isEditing,
                   ),
-                  second: TextFormField(
-                    controller: _bayCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Tank / Bay ID *',
-                      hintText: 'TANK-B2',
-                    ),
-                    validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Required'
-                        : null,
+                  second: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tank / Bay ID *',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: pal.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      TextFormField(
+                        controller: _bayCtrl,
+                        textCapitalization: TextCapitalization.characters,
+                        textInputAction: TextInputAction.next,
+                        decoration: const InputDecoration(
+                          hintText: 'TANK-B2',
+                          isDense: true,
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Required'
+                            : null,
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -390,27 +401,26 @@ class _AddBulkItemScreenState extends State<AddBulkItemScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                ResponsiveFormRow(
-                  breakpoint: 360,
-                  first: TextFormField(
-                    controller: _containerSizeCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    textInputAction: TextInputAction.next,
-                    decoration: InputDecoration(
-                      labelText: 'Drum/IBC ($_unit)',
-                    ),
+                TextFormField(
+                  controller: _containerSizeCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
                   ),
-                  second: TextFormField(
-                    controller: _batchCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.done,
-                    decoration: const InputDecoration(
-                      labelText: 'Batch No.',
-                      hintText: 'BLK-CH20-90',
-                    ),
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    labelText: 'Default Drum / IBC Size ($_unit)',
                   ),
+                ),
+                const SizedBox(height: 12),
+                SeriesNumberField(
+                  controller: _batchCtrl,
+                  seriesType: SeriesType.productionBatch,
+                  tag: _containerType.shortCode,
+                  labelText: 'Batch No.',
+                  hintText: 'PRD-2612-092',
+                  required: false,
+                  isEditing: _isEditing,
+                  textInputAction: TextInputAction.done,
                 ),
                 const SizedBox(height: 12),
                 InkWell(
