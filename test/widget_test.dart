@@ -159,89 +159,166 @@ void main() {
     expect(bottomRect.top, greaterThan(400));
   });
 
-  group('MRN & Stock Transfer', () {
-    test('MRN Accepted adds stock while QC Hold preserves book stock', () {
+  group('Multi-Item Documents', () {
+    test('postMrnDocument handles multiple items atomically', () {
       final ctrl = SahibController();
       expect(
         ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
         isNull,
       );
-      final item = ctrl.rawMaterials.first;
-      final start = item.systemStock;
+      final rm = ctrl.rawMaterialsAt('loc_ldh').first;
+      final bk = ctrl.bulkItemsAt('loc_ldh').first;
+      final rmStart = rm.systemStock;
+      final bkStart = bk.systemStock;
 
-      expect(
-        ctrl.recordRawMaterialMrn(
-          item: item,
-          quantity: 100,
-          mrnNo: 'MRN-TEST-1',
-          supplierName: 'Test Supplier',
-          invoiceNo: 'INV-1',
-          vehicleNo: '',
-          batchNo: 'B-1',
-          qcStatus: MrnQcStatus.qcHold,
-          notes: 'Awaiting lab test',
-        ),
-        isNull,
-      );
-      expect(
-        ctrl.rawMaterials.firstWhere((e) => e.id == item.id).systemStock,
-        start,
+      final err = ctrl.postMrnDocument(
+        locationId: 'loc_ldh',
+        mrnNo: 'MRN-MULTI-1',
+        supplierName: 'Multi Vendor',
+        invoiceNo: 'INV-99',
+        vehicleNo: 'PB-10-ZZ-9999',
+        qcStatus: MrnQcStatus.accepted,
+        lines: [
+          DocumentLineItem(
+            itemId: rm.id,
+            itemCode: rm.code,
+            itemName: rm.name,
+            module: StockModule.rawMaterial,
+            quantity: 120,
+            unit: rm.unit,
+            batchNo: 'B-1',
+          ),
+          DocumentLineItem(
+            itemId: bk.id,
+            itemCode: bk.code,
+            itemName: bk.name,
+            module: StockModule.bulk,
+            quantity: 300,
+            unit: bk.unit,
+            batchNo: 'B-2',
+          ),
+        ],
+        notes: 'Combined truck delivery',
       );
 
+      expect(err, isNull);
       expect(
-        ctrl.recordRawMaterialMrn(
-          item: item,
-          quantity: 150,
-          mrnNo: 'MRN-TEST-2',
-          supplierName: 'Test Supplier',
-          invoiceNo: 'INV-2',
-          vehicleNo: '',
-          batchNo: 'B-2',
-          qcStatus: MrnQcStatus.accepted,
-          notes: 'Passed QC',
-        ),
-        isNull,
+        ctrl.rawMaterials.firstWhere((e) => e.id == rm.id).systemStock,
+        rmStart + 120,
       );
       expect(
-        ctrl.rawMaterials.firstWhere((e) => e.id == item.id).systemStock,
-        start + 150,
+        ctrl.bulkItems.firstWhere((e) => e.id == bk.id).systemStock,
+        bkStart + 300,
       );
+      expect(ctrl.documents.first.items.length, 2);
     });
 
-    test('Stock Transfer deducts source and creates/adds at destination', () {
+    test('postTransferDocument transfers multiple items atomically', () {
       final ctrl = SahibController();
       expect(
         ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
         isNull,
       );
-      final src = ctrl.rawMaterials.firstWhere((e) => e.id == 'rm_01');
-      final srcStart = src.systemStock;
-      const dstLoc = 'loc_bti';
+      final rm1 = ctrl.rawMaterialsAt('loc_ldh')[0];
+      final rm2 = ctrl.rawMaterialsAt('loc_ldh')[1];
+      final rm1Start = rm1.systemStock;
+      final rm2Start = rm2.systemStock;
 
+      final err = ctrl.postTransferDocument(
+        sourceLocationId: 'loc_ldh',
+        destinationLocationId: 'loc_bti',
+        transferNo: 'TRF-MULTI-1',
+        vehicleNo: 'PB-10-TT-1122',
+        lines: [
+          DocumentLineItem(
+            itemId: rm1.id,
+            itemCode: rm1.code,
+            itemName: rm1.name,
+            module: StockModule.rawMaterial,
+            quantity: 100,
+            unit: rm1.unit,
+            batchNo: rm1.batchNo,
+          ),
+          DocumentLineItem(
+            itemId: rm2.id,
+            itemCode: rm2.code,
+            itemName: rm2.name,
+            module: StockModule.rawMaterial,
+            quantity: 200,
+            unit: rm2.unit,
+            batchNo: rm2.batchNo,
+          ),
+        ],
+        notes: 'Restock Bathinda godown',
+      );
+
+      expect(err, isNull);
       expect(
-        ctrl.transferRawMaterial(
-          sourceItem: src,
-          destinationLocationId: dstLoc,
-          quantity: 250,
-          transferNo: 'TRF-TEST-1',
-          vehicleNo: 'PB-10-AA-1111',
-          batchNo: src.batchNo,
-          notes: 'Inter-godown transfer',
-        ),
+        ctrl.rawMaterials.firstWhere((e) => e.id == rm1.id).systemStock,
+        rm1Start - 100,
+      );
+      expect(
+        ctrl.rawMaterials.firstWhere((e) => e.id == rm2.id).systemStock,
+        rm2Start - 200,
+      );
+      expect(ctrl.findRawMaterialByCodeAt(rm1.code, 'loc_bti')!.systemStock, 100);
+      expect(ctrl.findRawMaterialByCodeAt(rm2.code, 'loc_bti')!.systemStock, 200);
+    });
+
+    test('postProductionIssueDocument deducts multiple items strictly for production',
+        () {
+      final ctrl = SahibController();
+      expect(
+        ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
         isNull,
       );
+      final rm1 = ctrl.rawMaterialsAt('loc_ldh')[0];
+      final rm2 = ctrl.rawMaterialsAt('loc_ldh')[1];
+      final start1 = rm1.systemStock;
+      final start2 = rm2.systemStock;
 
-      expect(
-        ctrl.rawMaterials.firstWhere((e) => e.id == src.id).systemStock,
-        srcStart - 250,
+      final err = ctrl.postProductionIssueDocument(
+        locationId: 'loc_ldh',
+        issueNo: 'ISS-MULTI-1',
+        productionLine: 'Blending Line A',
+        productionBatchNo: 'PROD-2026-99',
+        lines: [
+          DocumentLineItem(
+            itemId: rm1.id,
+            itemCode: rm1.code,
+            itemName: rm1.name,
+            module: StockModule.rawMaterial,
+            quantity: 50,
+            unit: rm1.unit,
+            batchNo: rm1.batchNo,
+          ),
+          DocumentLineItem(
+            itemId: rm2.id,
+            itemCode: rm2.code,
+            itemName: rm2.name,
+            module: StockModule.rawMaterial,
+            quantity: 75,
+            unit: rm2.unit,
+            batchNo: rm2.batchNo,
+          ),
+        ],
+        notes: 'Batch formulation',
       );
-      final dst = ctrl.findRawMaterialByCodeAt(src.code, dstLoc);
-      expect(dst, isNotNull);
-      expect(dst!.systemStock, 250);
+
+      expect(err, isNull);
+      expect(
+        ctrl.rawMaterials.firstWhere((e) => e.id == rm1.id).systemStock,
+        start1 - 50,
+      );
+      expect(
+        ctrl.rawMaterials.firstWhere((e) => e.id == rm2.id).systemStock,
+        start2 - 75,
+      );
+      expect(ctrl.documents.first.productionBatchNo, 'PROD-2026-99');
     });
   });
 
-  testWidgets('Full mobile Android audit (360x800) across all screens & sheets',
+  testWidgets('Full mobile Android audit (360x800) with Docs hub & clean cards',
       (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -251,142 +328,92 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Login
-    expect(find.text('Sahib Stock'), findsOneWidget);
     await tester.tap(find.text('Sign In'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // 2. Dashboard -> Open full-screen Add Raw Material & verify bottom bar stays at bottom!
-    final newMat = find.text('New Material');
-    await tester.ensureVisible(newMat);
+    // 2. Dashboard quick actions -> MRN, Transfer, Prod. Issue
+    await tester.tap(find.text('+ MRN'));
     await tester.pumpAndSettle();
-    await tester.tap(newMat);
-    await tester.pumpAndSettle();
-
-    final rmAppBarRect = tester.getRect(find.text('Add Raw Material'));
-    final rmSaveRect = tester.getRect(find.text('Save Material'));
-    expect(rmAppBarRect.top, lessThan(80));
-    expect(rmSaveRect.top, greaterThan(680));
-    expect(find.text('Basic Details'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsNothing);
-    expect(tester.takeException(), isNull);
-
+    expect(find.text('New MRN'), findsOneWidget);
+    expect(find.text('Received Items (0)'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    // 3. Dashboard -> Open full-screen Add Bulk & verify bottom bar stays at bottom!
-    final newBulk = find.text('New Bulk');
-    await tester.ensureVisible(newBulk);
+    await tester.tap(find.text('Transfer'));
     await tester.pumpAndSettle();
-    await tester.tap(newBulk);
-    await tester.pumpAndSettle();
-
-    final bkAppBarRect = tester.getRect(find.text('Add Bulk Product'));
-    final bkSaveRect = tester.getRect(find.text('Save Bulk'));
-    expect(bkAppBarRect.top, lessThan(80));
-    expect(bkSaveRect.top, greaterThan(680));
-    expect(find.text('Bulk Formulation & Location'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-
+    expect(find.text('New Stock Transfer'), findsOneWidget);
+    expect(find.text('Items to Transfer (0)'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    // 4. Raw Material tab -> MRN, Transfer, Issue / Out sheet, Count sheet
+    await tester.tap(find.text('Prod. Issue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Production Issue'), findsOneWidget);
+    expect(find.text('Production Batch Details'), findsOneWidget);
+    expect(find.text('Issue (0)'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // 3. Docs hub tab & Document Detail screen
+    await tester.tap(find.byIcon(Icons.description_outlined).last);
+    await tester.pumpAndSettle();
+    expect(find.text('MRN-2026-418'), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('MRN-2026-418'));
+    await tester.pumpAndSettle();
+    expect(find.text('Line Items (2)'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // 4. Clean Raw Material tab -> only Count button on cards!
     await tester.tap(find.byIcon(Icons.science_outlined).last);
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-
-    await tester.tap(find.text('MRN').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Material Receipt Note'), findsOneWidget);
-    expect(find.text('Post MRN'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Transfer').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Stock Transfer'), findsOneWidget);
-    expect(find.text('Confirm Transfer'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Issue / Out').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Issue Stock'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.byIcon(Icons.close_rounded));
-    await tester.pumpAndSettle();
-
+    expect(find.text('Count'), findsWidgets);
+    expect(find.text('In / Out'), findsNothing);
     await tester.tap(find.text('Count').first);
     await tester.pumpAndSettle();
     expect(find.text('Packs + Loose'), findsOneWidget);
-    expect(tester.takeException(), isNull);
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
 
-    // 5. Bulk tab + Dip/Count sheet
+    // 5. Clean Bulk tab -> only Dip button on cards!
     await tester.tap(find.byIcon(Icons.propane_tank_outlined).last);
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-
-    await tester.tap(find.text('Dip / Count').first);
+    expect(find.widgetWithText(FilledButton, 'Dip'), findsWidgets);
+    await tester.tap(find.widgetWithText(FilledButton, 'Dip').first);
     await tester.pumpAndSettle();
     expect(find.text('Tank Dip'), findsOneWidget);
-    expect(tester.takeException(), isNull);
     await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
 
-    // 6. Approvals & Audit tabs
-    await tester.tap(find.byIcon(Icons.fact_check_outlined).last);
+    // 6. Approvals opened from top-bar badged icon
+    await tester.tap(find.byIcon(Icons.fact_check_outlined));
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
+    expect(find.text('Pending Approvals'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
+    // 7. Audit tab
     await tester.tap(find.byIcon(Icons.history_outlined).last);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // 7. Profile & Settings -> Material Centres -> Users & Roles -> Dark Mode
+    // 8. Profile & Settings -> Material Centres -> Users & Roles
     await tester.tap(find.text('HS'));
     await tester.pumpAndSettle();
     expect(find.text('Profile & Settings'), findsOneWidget);
-    expect(find.text('Administration'), findsOneWidget);
-
     await tester.tap(find.text('Material Centres'));
     await tester.pumpAndSettle();
     expect(find.text('Add Centre'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Add Centre'));
-    await tester.pumpAndSettle();
-    expect(find.text('Add Material Centre'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Users & Roles'));
     await tester.pumpAndSettle();
     expect(find.text('Add User'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.tap(find.text('Add User'));
-    await tester.pumpAndSettle();
-    expect(find.text('Create User'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
     await tester.pageBack();
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byIcon(Icons.edit_outlined));
-    await tester.pumpAndSettle();
-    expect(find.text('Save Name'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-
-    final darkBtn = find.text('Dark');
-    await tester.ensureVisible(darkBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(darkBtn);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

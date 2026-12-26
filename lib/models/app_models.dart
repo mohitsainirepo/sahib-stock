@@ -260,6 +260,70 @@ class StockMovement {
   final String? counterpartLocationId;
 }
 
+class DocumentLineItem {
+  const DocumentLineItem({
+    required this.itemId,
+    required this.itemCode,
+    required this.itemName,
+    required this.module,
+    required this.quantity,
+    required this.unit,
+    required this.batchNo,
+    this.beforeQty,
+    this.afterQty,
+  });
+
+  final String itemId;
+  final String itemCode;
+  final String itemName;
+  final StockModule module;
+  final double quantity;
+  final String unit;
+  final String batchNo;
+  final double? beforeQty;
+  final double? afterQty;
+}
+
+class StockDocument {
+  const StockDocument({
+    required this.id,
+    required this.type,
+    required this.docNumber,
+    required this.locationId,
+    required this.partyOrLine,
+    required this.items,
+    required this.notes,
+    required this.createdByName,
+    required this.createdByRole,
+    required this.createdAt,
+    this.destinationLocationId,
+    this.invoiceNo,
+    this.vehicleNo,
+    this.productionBatchNo,
+    this.qcStatus,
+  });
+
+  final String id;
+  final DocumentType type;
+  final String docNumber;
+  final String locationId;
+  final String? destinationLocationId;
+  final String partyOrLine;
+  final String? invoiceNo;
+  final String? vehicleNo;
+  final String? productionBatchNo;
+  final MrnQcStatus? qcStatus;
+  final List<DocumentLineItem> items;
+  final String notes;
+  final String createdByName;
+  final String createdByRole;
+  final DateTime createdAt;
+
+  bool get hasRawMaterial =>
+      items.any((e) => e.module == StockModule.rawMaterial);
+  bool get hasBulk => items.any((e) => e.module == StockModule.bulk);
+}
+
 class ApprovalRequest {
   const ApprovalRequest({
     required this.id,

@@ -8,6 +8,10 @@ import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 import 'add_bulk_item_screen.dart';
 import 'add_raw_material_screen.dart';
+import 'approvals_screen.dart';
+import 'mrn_screen.dart';
+import 'production_issue_screen.dart';
+import 'stock_transfer_screen.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key, required this.onNavigateTab});
@@ -65,52 +69,95 @@ class DashboardScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Separate Raw Material & Bulk tracking · Live book stock visible · Every edit audit-logged.',
+                        'Multi-item MRN, Transfers & Production Issues · Live book stock · Immutable audit trail.',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: pal.textSecondary,
                           height: 1.35,
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
-                              ),
-                              onPressed: () => onNavigateTab(1),
-                              icon: const Icon(Icons.science_outlined, size: 17),
-                              label: const Text(
-                                'Raw Mat.',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: pal.bulk,
-                                foregroundColor: pal.onBulk,
-                                padding: const EdgeInsets.symmetric(horizontal: 10),
-                              ),
-                              onPressed: () => onNavigateTab(2),
-                              icon: const Icon(
-                                Icons.propane_tank_outlined,
-                                size: 17,
-                              ),
-                              label: const Text(
-                                'Bulk Stock',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                      if (user.role.canRecordMovement) ...[
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: pal.success,
+                                  side: BorderSide(
+                                    color: pal.success.withValues(alpha: 0.45),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 10,
+                                  ),
+                                ),
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const MrnScreen(),
+                                  ),
+                                ),
+                                child: const Text(
+                                  '+ MRN',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: pal.primary,
+                                  side: BorderSide(
+                                    color: pal.primary.withValues(alpha: 0.45),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 10,
+                                  ),
+                                ),
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const StockTransferScreen(),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Transfer',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: pal.warning,
+                                  side: BorderSide(
+                                    color: pal.warning.withValues(alpha: 0.45),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 10,
+                                  ),
+                                ),
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        const ProductionIssueScreen(),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Prod. Issue',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -142,27 +189,31 @@ class DashboardScreen extends StatelessWidget {
                     onTap: () => onNavigateTab(2),
                   ),
                   MetricCard(
+                    title: 'Documents',
+                    value: '${ctrl.documents.length}',
+                    subtitle: 'MRN · Transfer · Issue',
+                    icon: Icons.description_outlined,
+                    accentColor: pal.primary,
+                    onTap: () => onNavigateTab(3),
+                  ),
+                  MetricCard(
                     title: 'Approvals',
                     value: '$pendingCount',
                     subtitle: 'Pending review',
                     icon: Icons.fact_check_outlined,
                     accentColor: pal.warning,
-                    onTap: () => onNavigateTab(3),
-                  ),
-                  MetricCard(
-                    title: 'Audit Logs',
-                    value: '${ctrl.auditLogs.length}',
-                    subtitle: 'Append-only trail',
-                    icon: Icons.history_rounded,
-                    accentColor: pal.primary,
-                    onTap: () => onNavigateTab(4),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ApprovalsScreen(asPage: true),
+                      ),
+                    ),
                   ),
                 ],
               ),
               if (user.role.canManageMasterData) ...[
                 const SizedBox(height: 20),
                 const SectionHeader(
-                  title: 'Quick Add',
+                  title: 'Catalog',
                   subtitle: 'Add a new raw material or bulk tank',
                 ),
                 const SizedBox(height: 10),

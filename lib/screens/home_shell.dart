@@ -7,6 +7,7 @@ import 'approvals_screen.dart';
 import 'audit_log_screen.dart';
 import 'bulk_screen.dart';
 import 'dashboard_screen.dart';
+import 'docs_screen.dart';
 import 'raw_material_screen.dart';
 import 'settings_profile_screen.dart';
 
@@ -81,7 +82,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       'Sahib Stock',
       'Raw Materials',
       'Bulk Stock',
-      'Approvals',
+      'Stock Documents',
       'Audit Trail',
     ];
 
@@ -89,7 +90,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       DashboardScreen(onNavigateTab: _navigateTo),
       const RawMaterialScreen(),
       const BulkScreen(),
-      const ApprovalsScreen(),
+      const DocsScreen(),
       const AuditLogScreen(),
     ];
 
@@ -117,6 +118,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Approvals',
+            icon: Badge(
+              isLabelVisible: pendingCount > 0,
+              label: Text('$pendingCount'),
+              backgroundColor: pal.warning,
+              child: const Icon(Icons.fact_check_outlined, size: 21),
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ApprovalsScreen(asPage: true),
+              ),
+            ),
+          ),
           IconButton(
             tooltip: pal.isDark ? 'Light Mode' : 'Dark Mode',
             icon: Icon(
@@ -169,38 +184,28 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           child: NavigationBar(
             selectedIndex: _index,
             onDestinationSelected: _navigateTo,
-            destinations: [
-              const NavigationDestination(
+            destinations: const [
+              NavigationDestination(
                 icon: Icon(Icons.grid_view_outlined),
                 selectedIcon: Icon(Icons.grid_view_rounded),
                 label: 'Home',
               ),
-              const NavigationDestination(
+              NavigationDestination(
                 icon: Icon(Icons.science_outlined),
                 selectedIcon: Icon(Icons.science_rounded),
                 label: 'Raw Mat.',
               ),
-              const NavigationDestination(
+              NavigationDestination(
                 icon: Icon(Icons.propane_tank_outlined),
                 selectedIcon: Icon(Icons.propane_tank_rounded),
                 label: 'Bulk',
               ),
               NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: pendingCount > 0,
-                  label: Text('$pendingCount'),
-                  backgroundColor: pal.warning,
-                  child: const Icon(Icons.fact_check_outlined),
-                ),
-                selectedIcon: Badge(
-                  isLabelVisible: pendingCount > 0,
-                  label: Text('$pendingCount'),
-                  backgroundColor: pal.warning,
-                  child: const Icon(Icons.fact_check_rounded),
-                ),
-                label: 'Approvals',
+                icon: Icon(Icons.description_outlined),
+                selectedIcon: Icon(Icons.description_rounded),
+                label: 'Docs',
               ),
-              const NavigationDestination(
+              NavigationDestination(
                 icon: Icon(Icons.history_outlined),
                 selectedIcon: Icon(Icons.history_rounded),
                 label: 'Audit',

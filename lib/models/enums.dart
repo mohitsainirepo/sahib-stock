@@ -1,7 +1,7 @@
 enum UserRole {
   admin('Admin', 'Full access, manage users, approve all'),
   manager('Manager', 'Manage stock, start counts, approve variances'),
-  storekeeper('Storekeeper', 'MRN, transfers, issue out & counts (assigned centres)'),
+  storekeeper('Storekeeper', 'MRN, transfers, prod. issues & counts (assigned centres)'),
   auditor('Auditor', 'Read-only access to stock & audit logs');
 
   const UserRole(this.label, this.description);
@@ -49,11 +49,20 @@ enum BulkContainerType {
   final String label;
 }
 
+enum DocumentType {
+  mrn('MRN'),
+  transfer('Transfer'),
+  productionIssue('Prod. Issue');
+
+  const DocumentType(this.label);
+  final String label;
+}
+
 enum MovementType {
   mrn('MRN'),
   transferOut('Transfer Out'),
   transferIn('Transfer In'),
-  outward('Issue / Out');
+  outward('Prod. Issue');
 
   const MovementType(this.label);
   final String label;

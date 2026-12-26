@@ -8,7 +8,9 @@ import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 
 class ApprovalsScreen extends StatefulWidget {
-  const ApprovalsScreen({super.key});
+  const ApprovalsScreen({super.key, this.asPage = false});
+
+  final bool asPage;
 
   @override
   State<ApprovalsScreen> createState() => _ApprovalsScreenState();
@@ -111,7 +113,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
       return true;
     }).toList();
 
-    return ListView(
+    final body = ListView(
       padding: const EdgeInsets.only(bottom: 32),
       children: [
         const LocationFilterBar(horizontalPadding: 16),
@@ -394,6 +396,12 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           ),
         ),
       ],
+    );
+
+    if (!widget.asPage) return body;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Pending Approvals')),
+      body: body,
     );
   }
 

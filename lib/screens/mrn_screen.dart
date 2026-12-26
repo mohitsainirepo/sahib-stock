@@ -7,23 +7,10 @@ import '../models/app_models.dart';
 import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/doc_item_picker_sheet.dart';
 
 class MrnScreen extends StatefulWidget {
-  const MrnScreen.rawMaterial({
-    super.key,
-    required RawMaterialItem this.rawMaterial,
-  })  : bulkItem = null,
-        module = StockModule.rawMaterial;
-
-  const MrnScreen.bulk({
-    super.key,
-    required BulkItem this.bulkItem,
-  })  : rawMaterial = null,
-        module = StockModule.bulk;
-
-  final StockModule module;
-  final RawMaterialItem? rawMaterial;
-  final BulkItem? bulkItem;
+  const MrnScreen({super.key});
 
   @override
   State<MrnScreen> createState() => _MrnScreenState();
@@ -32,23 +19,15 @@ class MrnScreen extends StatefulWidget {
 class _MrnScreenState extends State<MrnScreen> {
   final _formKey = GlobalKey<FormState>();
   final _mrnNoCtrl = TextEditingController();
-  final _qtyCtrl = TextEditingController();
   final _supplierCtrl = TextEditingController();
   final _invoiceCtrl = TextEditingController();
   final _vehicleCtrl = TextEditingController();
-  final _batchCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
 
+  String? _locationId;
   MrnQcStatus _qcStatus = MrnQcStatus.accepted;
+  final List<DocumentLineItem> _lines = [];
   bool _initialized = false;
-
-  String get _itemName =>
-      widget.rawMaterial?.name ?? widget.bulkItem?.name ?? '';
-  String get _unit => widget.rawMaterial?.unit ?? widget.bulkItem?.unit ?? '';
-  double get _currentStock =>
-      widget.rawMaterial?.systemStock ?? widget.bulkItem?.systemStock ?? 0;
-  String get _locationId =>
-      widget.rawMaterial?.locationId ?? widget.bulkItem?.locationId ?? '';
 
   @override
   void didChangeDependencies() {
@@ -56,10 +35,9 @@ class _MrnScreenState extends State<MrnScreen> {
     if (!_initialized) {
       final ctrl = SahibScope.of(context);
       _mrnNoCtrl.text = ctrl.nextMrnNumber();
-      _batchCtrl.text =
-          widget.rawMaterial?.batchNo ?? widget.bulkItem?.batchNo ?? '';
-      if (widget.rawMaterial != null && widget.rawMaterial!.supplier != '-') {
-        _supplierCtrl.text = widget.rawMaterial!.supplier;
+      final locs = ctrl.accessibleLocations;
+      if (locs.isNotEmpty) {
+        _locationId = ctrl.selectedLocationId ?? locs.first.id;
       }
       _initialized = true;
     }
@@ -68,44 +46,53 @@ class _MrnScreenState extends State<MrnScreen> {
   @override
   void dispose() {
     _mrnNoCtrl.dispose();
-    _qtyCtrl.dispose();
     _supplierCtrl.dispose();
     _invoiceCtrl.dispose();
     _vehicleCtrl.dispose();
-    _batchCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
   }
 
+  Future<void> _addItem() async {
+    final locId = _locationId;
+    if (locId == null) return;
+    final line = await showDocItemPickerSheet(
+      context,
+      locationId: locId,
+      checkAvailableStock: false,
+      existingItemIds: _lines.map((e) => e.itemId).toSet(),
+    );
+    if (line != null && mounted) {
+      setState(() => _lines.add(line));
+    }
+  }
+
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final qty = double.tryParse(_qtyCtrl.text.trim()) ?? 0;
-    final ctrl = SahibScope.of(context);
     final pal = context.palette;
+    final locId = _locationId;
+    if (locId == null) return;
+    if (_lines.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Add at least one item to this MRN.'),
+          backgroundColor: pal.warning,
+        ),
+      );
+      return;
+    }
 
-    final err = widget.module == StockModule.rawMaterial
-        ? ctrl.recordRawMaterialMrn(
-            item: widget.rawMaterial!,
-            quantity: qty,
-            mrnNo: _mrnNoCtrl.text,
-            supplierName: _supplierCtrl.text,
-            invoiceNo: _invoiceCtrl.text,
-            vehicleNo: _vehicleCtrl.text,
-            batchNo: _batchCtrl.text,
-            qcStatus: _qcStatus,
-            notes: _notesCtrl.text,
-          )
-        : ctrl.recordBulkMrn(
-            item: widget.bulkItem!,
-            quantity: qty,
-            mrnNo: _mrnNoCtrl.text,
-            supplierName: _supplierCtrl.text,
-            invoiceNo: _invoiceCtrl.text,
-            vehicleNo: _vehicleCtrl.text,
-            batchNo: _batchCtrl.text,
-            qcStatus: _qcStatus,
-            notes: _notesCtrl.text,
-          );
+    final ctrl = SahibScope.of(context);
+    final err = ctrl.postMrnDocument(
+      locationId: locId,
+      mrnNo: _mrnNoCtrl.text,
+      supplierName: _supplierCtrl.text,
+      invoiceNo: _invoiceCtrl.text,
+      vehicleNo: _vehicleCtrl.text,
+      qcStatus: _qcStatus,
+      lines: List.of(_lines),
+      notes: _notesCtrl.text,
+    );
 
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -119,8 +106,8 @@ class _MrnScreenState extends State<MrnScreen> {
       SnackBar(
         content: Text(
           _qcStatus == MrnQcStatus.accepted
-              ? 'MRN saved — live stock updated & logged in Audit Trail.'
-              : 'MRN saved on QC Hold — logged in Audit Trail without changing stock.',
+              ? 'MRN posted (${_lines.length} item${_lines.length == 1 ? '' : 's'}) & stock updated.'
+              : 'MRN saved on QC Hold (${_lines.length} item${_lines.length == 1 ? '' : 's'}).',
         ),
         backgroundColor:
             _qcStatus == MrnQcStatus.accepted ? pal.success : pal.warning,
@@ -132,120 +119,85 @@ class _MrnScreenState extends State<MrnScreen> {
   Widget build(BuildContext context) {
     final ctrl = SahibScope.of(context);
     final pal = context.palette;
-    final accent =
-        widget.module == StockModule.bulk ? pal.bulk : pal.rawMaterial;
-    final qty = double.tryParse(_qtyCtrl.text.trim()) ?? 0;
-    final newStock =
-        _qcStatus == MrnQcStatus.accepted ? _currentStock + qty : _currentStock;
+    final locations = ctrl.accessibleLocations;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Material Receipt Note'),
-      ),
+      appBar: AppBar(title: const Text('New MRN')),
       body: Form(
         key: _formKey,
         child: ListView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(15),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    StatusBadge(
-                      label: '${widget.module.label} · MRN',
-                      backgroundColor: widget.module == StockModule.bulk
-                          ? pal.bulkSoft
-                          : pal.rawMaterialSoft,
-                      textColor: accent,
-                      icon: Icons.receipt_long_outlined,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _itemName,
-                      style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w800,
-                        color: pal.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${ctrl.locationName(_locationId)} · Current: ${SahibFormat.qty(_currentStock, unit: _unit)}',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: pal.textSecondary,
-                      ),
-                    ),
-                    if (qty > 0) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _qcStatus == MrnQcStatus.accepted
-                              ? pal.successSoft
-                              : pal.warningSoft,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          _qcStatus == MrnQcStatus.accepted
-                              ? 'After MRN: ${SahibFormat.qty(_currentStock, unit: _unit)} → ${SahibFormat.qty(newStock, unit: _unit)}'
-                              : 'QC Hold: +${SahibFormat.qty(qty, unit: _unit)} logged (live stock stays ${SahibFormat.qty(_currentStock, unit: _unit)})',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: _qcStatus == MrnQcStatus.accepted
-                                ? pal.success
-                                : pal.warning,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
             FormSectionCard(
-              title: 'Receipt Details',
-              subtitle: 'Document reference, quantity, and QC status',
-              icon: Icons.assignment_outlined,
-              accentColor: accent,
+              title: 'Receipt Header',
+              subtitle: 'One MRN can include multiple Raw Material & Bulk items',
+              icon: Icons.receipt_long_outlined,
+              accentColor: pal.success,
               children: [
+                DropdownButtonFormField<String>(
+                  initialValue: _locationId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Receiving Centre *',
+                  ),
+                  items: locations
+                      .map(
+                        (l) => DropdownMenuItem(
+                          value: l.id,
+                          child: Text(l.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null && v != _locationId) {
+                      setState(() {
+                        _locationId = v;
+                        _lines.clear();
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 12),
                 ResponsiveFormRow(
                   breakpoint: 360,
                   first: TextFormField(
                     controller: _mrnNoCtrl,
                     textCapitalization: TextCapitalization.characters,
                     textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'MRN No. *',
-                    ),
+                    decoration: const InputDecoration(labelText: 'MRN No. *'),
                     validator: (v) =>
                         (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
                   second: TextFormField(
-                    controller: _qtyCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
+                    controller: _invoiceCtrl,
+                    textCapitalization: TextCapitalization.characters,
                     textInputAction: TextInputAction.next,
-                    onChanged: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      labelText: 'Received Qty ($_unit) *',
+                    decoration: const InputDecoration(
+                      labelText: 'Invoice / Challan',
                     ),
-                    validator: (v) {
-                      final parsed = double.tryParse((v ?? '').trim());
-                      if (parsed == null || parsed <= 0) {
-                        return 'Enter > 0';
-                      }
-                      return null;
-                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _supplierCtrl,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Supplier / Source Party *',
+                    hintText: 'e.g., HPCL Specialties',
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Supplier is required'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _vehicleCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Vehicle No. (optional)',
+                    hintText: 'PB-10-XX-0000',
                   ),
                 ),
                 const SizedBox(height: 14),
@@ -275,7 +227,7 @@ class _MrnScreenState extends State<MrnScreen> {
                         setState(() => _qcStatus = s.first),
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Text(
                   _qcStatus.description,
                   style: TextStyle(fontSize: 11.5, color: pal.textMuted),
@@ -284,58 +236,52 @@ class _MrnScreenState extends State<MrnScreen> {
             ),
             const SizedBox(height: 14),
             FormSectionCard(
-              title: 'Supplier & Transport',
-              subtitle: 'Invoice, vehicle, batch, and remarks',
-              icon: Icons.local_shipping_outlined,
-              accentColor: accent,
+              title: 'Received Items (${_lines.length})',
+              subtitle: 'Add all items received under this MRN',
+              icon: Icons.format_list_bulleted_rounded,
+              accentColor: pal.success,
               children: [
-                TextFormField(
-                  controller: _supplierCtrl,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Supplier / Source Party *',
-                    hintText: 'e.g., HPCL Specialties',
-                  ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Supplier or source is required'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                ResponsiveFormRow(
-                  breakpoint: 360,
-                  first: TextFormField(
-                    controller: _invoiceCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Invoice / Challan No.',
+                if (_lines.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: pal.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: pal.border),
                     ),
-                  ),
-                  second: TextFormField(
-                    controller: _vehicleCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Vehicle No.',
-                      hintText: 'PB-10-XX-0000',
+                    child: Text(
+                      'No items added yet. Tap "Add Item" below to build the receipt list.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12.5, color: pal.textSecondary),
                     ),
-                  ),
-                ),
+                  )
+                else
+                  for (int i = 0; i < _lines.length; i++) ...[
+                    _LineItemRow(
+                      line: _lines[i],
+                      onRemove: () => setState(() => _lines.removeAt(i)),
+                    ),
+                    if (i < _lines.length - 1) const SizedBox(height: 8),
+                  ],
                 const SizedBox(height: 12),
-                TextFormField(
-                  controller: _batchCtrl,
-                  textCapitalization: TextCapitalization.characters,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Batch / Lot No.',
-                  ),
+                OutlinedButton.icon(
+                  onPressed: _addItem,
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Add Item'),
                 ),
-                const SizedBox(height: 12),
+              ],
+            ),
+            const SizedBox(height: 14),
+            FormSectionCard(
+              title: 'Remarks',
+              icon: Icons.notes_rounded,
+              accentColor: pal.success,
+              children: [
                 TextFormField(
                   controller: _notesCtrl,
                   maxLines: 2,
                   decoration: const InputDecoration(
-                    labelText: 'Remarks / Weighment Note',
+                    labelText: 'Weighment / Receipt Notes (optional)',
                   ),
                 ),
               ],
@@ -365,17 +311,16 @@ class _MrnScreenState extends State<MrnScreen> {
                   flex: 2,
                   child: FilledButton.icon(
                     style: FilledButton.styleFrom(
-                      backgroundColor: accent,
-                      foregroundColor: widget.module == StockModule.bulk
-                          ? pal.onBulk
-                          : pal.onPrimary,
+                      backgroundColor: pal.success,
+                      foregroundColor:
+                          pal.isDark ? const Color(0xFF042214) : Colors.white,
                     ),
                     onPressed: _submit,
                     icon: const Icon(Icons.check_rounded, size: 18),
                     label: Text(
                       _qcStatus == MrnQcStatus.accepted
-                          ? 'Post MRN'
-                          : 'Save QC Hold',
+                          ? 'Post MRN (${_lines.length})'
+                          : 'Save QC Hold (${_lines.length})',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -385,6 +330,84 @@ class _MrnScreenState extends State<MrnScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _LineItemRow extends StatelessWidget {
+  const _LineItemRow({required this.line, required this.onRemove});
+
+  final DocumentLineItem line;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = context.palette;
+    final isBulk = line.module == StockModule.bulk;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: pal.surfaceSubtle,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: pal.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    StatusBadge(
+                      label: isBulk ? 'Bulk' : 'Raw Mat.',
+                      backgroundColor:
+                          isBulk ? pal.bulkSoft : pal.rawMaterialSoft,
+                      textColor: isBulk ? pal.bulk : pal.rawMaterial,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        SahibFormat.qty(line.quantity, unit: line.unit),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: pal.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  line.itemName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: pal.textPrimary,
+                  ),
+                ),
+                Text(
+                  '${line.itemCode}${line.batchNo.isNotEmpty ? ' · Batch ${line.batchNo}' : ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: pal.textMuted),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Remove item',
+            onPressed: onRemove,
+            icon: Icon(Icons.delete_outline_rounded, color: pal.danger, size: 20),
+          ),
+        ],
       ),
     );
   }

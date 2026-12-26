@@ -7,10 +7,7 @@ import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 import 'add_raw_material_screen.dart';
-import 'movement_sheet.dart';
-import 'mrn_screen.dart';
 import 'raw_material_calc_sheet.dart';
-import 'stock_transfer_screen.dart';
 
 class RawMaterialScreen extends StatefulWidget {
   const RawMaterialScreen({super.key});
@@ -163,7 +160,6 @@ class _RawMaterialScreenState extends State<RawMaterialScreen> {
                       _RawMaterialCard(
                         item: items[i],
                         locationName: ctrl.locationName(items[i].locationId),
-                        canMove: user.role.canRecordMovement,
                         canCount: user.role.canCountStock,
                         showLowStockBadge: ctrl.showLowStockBadges,
                       ),
@@ -206,7 +202,7 @@ class _RawMaterialScreenState extends State<RawMaterialScreen> {
                       icon: Icons.receipt_long_outlined,
                       title: 'No ledger entries found',
                       subtitle:
-                          'MRN receipts, centre transfers, and Issue / Out entries appear here.',
+                          'Create MRN, Transfer, or Prod. Issue vouchers from the Docs tab.',
                     )
                   else
                     for (int i = 0; i < rmMovements.length; i++) ...[
@@ -237,7 +233,8 @@ class _LedgerCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pal = context.palette;
-    final isHold = mv.type == MovementType.mrn && mv.qcStatus == MrnQcStatus.qcHold;
+    final isHold =
+        mv.type == MovementType.mrn && mv.qcStatus == MrnQcStatus.qcHold;
     final (IconData icon, Color bg, Color fg, String sign) = switch (mv.type) {
       MovementType.mrn => (
           Icons.receipt_long_outlined,
@@ -258,9 +255,9 @@ class _LedgerCard extends StatelessWidget {
           '-',
         ),
       MovementType.outward => (
-          Icons.north_east_rounded,
-          pal.dangerSoft,
-          pal.danger,
+          Icons.precision_manufacturing_outlined,
+          pal.warningSoft,
+          pal.warning,
           '-',
         ),
     };
@@ -313,19 +310,10 @@ class _LedgerCard extends StatelessWidget {
             ),
             const SizedBox(height: 3),
             Text(
-              '${mv.partyOrTarget} · Batch ${mv.batchNo}'
-              '${mv.invoiceNo != null ? ' · Inv ${mv.invoiceNo}' : ''}'
-              '${mv.vehicleNo != null ? ' · ${mv.vehicleNo}' : ''}',
+              '${mv.partyOrTarget} · Batch ${mv.batchNo}',
               style: TextStyle(fontSize: 12, color: pal.textSecondary),
             ),
-            if (mv.notes.isNotEmpty) ...[
-              const SizedBox(height: 3),
-              Text(
-                mv.notes,
-                style: TextStyle(fontSize: 12, color: pal.textSecondary),
-              ),
-            ],
-            const SizedBox(height: 6),
+            const SizedBox(height: 5),
             Text(
               '$locationName · ${mv.createdByName} · ${SahibFormat.dateTime(mv.createdAt)}',
               style: TextStyle(fontSize: 11, color: pal.textMuted),
@@ -341,14 +329,12 @@ class _RawMaterialCard extends StatelessWidget {
   const _RawMaterialCard({
     required this.item,
     required this.locationName,
-    required this.canMove,
     required this.canCount,
     required this.showLowStockBadge,
   });
 
   final RawMaterialItem item;
   final String locationName;
-  final bool canMove;
   final bool canCount;
   final bool showLowStockBadge;
 
@@ -477,7 +463,7 @@ class _RawMaterialCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 9),
+            const SizedBox(height: 8),
             Text(
               item.name,
               maxLines: 2,
@@ -535,153 +521,27 @@ class _RawMaterialCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        'Pack: ${SahibFormat.qty(item.defaultPackSize, unit: item.unit)}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: pal.textSecondary,
-                        ),
+                  if (canCount)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        minimumSize: const Size(0, 38),
                       ),
-                      Text(
-                        'Min: ${SahibFormat.qty(item.minStock, unit: item.unit)}',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: pal.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
+                      onPressed: () {
+                        showModalBottomSheet<void>(
+                          context: context,
+                          isScrollControlled: true,
+                          useSafeArea: true,
+                          showDragHandle: true,
+                          builder: (_) => RawMaterialCalcSheet(item: item),
+                        );
+                      },
+                      icon: const Icon(Icons.calculate_outlined, size: 17),
+                      label: const Text('Count'),
+                    ),
                 ],
               ),
             ),
-            if (canMove || canCount) ...[
-              const SizedBox(height: 11),
-              if (canMove) ...[
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: pal.success,
-                          side: BorderSide(
-                            color: pal.success.withValues(alpha: 0.45),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 38),
-                        ),
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                MrnScreen.rawMaterial(rawMaterial: item),
-                          ),
-                        ),
-                        icon: const Icon(Icons.receipt_long_outlined, size: 16),
-                        label: const Text('MRN', maxLines: 1),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: pal.primary,
-                          side: BorderSide(
-                            color: pal.primary.withValues(alpha: 0.45),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 38),
-                        ),
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => StockTransferScreen.rawMaterial(
-                              rawMaterial: item,
-                            ),
-                          ),
-                        ),
-                        icon: const Icon(Icons.compare_arrows_rounded, size: 16),
-                        label: const Text('Transfer', maxLines: 1),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-              ],
-              Row(
-                children: [
-                  if (canMove) ...[
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: pal.danger,
-                          side: BorderSide(
-                            color: pal.danger.withValues(alpha: 0.45),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 38),
-                        ),
-                        onPressed: () {
-                          showModalBottomSheet<void>(
-                            context: context,
-                            isScrollControlled: true,
-                            useSafeArea: true,
-                            showDragHandle: true,
-                            builder: (_) => IssueOutSheet(
-                              module: StockModule.rawMaterial,
-                              itemName: item.name,
-                              unit: item.unit,
-                              currentStock: item.systemStock,
-                              defaultBatchNo: item.batchNo,
-                              defaultRefNo: ctrl.nextIssueNumber(),
-                              onSubmit: ({
-                                required quantity,
-                                required partyOrTarget,
-                                required referenceNo,
-                                required batchNo,
-                                required notes,
-                              }) =>
-                                  ctrl.recordRawMaterialOutward(
-                                item: item,
-                                quantity: quantity,
-                                partyOrTarget: partyOrTarget,
-                                referenceNo: referenceNo,
-                                batchNo: batchNo,
-                                notes: notes,
-                              ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.north_east_rounded, size: 16),
-                        label: const Text('Issue / Out', maxLines: 1),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  if (canCount)
-                    Expanded(
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 38),
-                        ),
-                        onPressed: () {
-                          showModalBottomSheet<void>(
-                            context: context,
-                            isScrollControlled: true,
-                            useSafeArea: true,
-                            showDragHandle: true,
-                            builder: (_) => RawMaterialCalcSheet(item: item),
-                          );
-                        },
-                        icon: const Icon(Icons.calculate_outlined, size: 16),
-                        label: const Text('Count', maxLines: 1),
-                      ),
-                    ),
-                ],
-              ),
-            ],
           ],
         ),
       ),

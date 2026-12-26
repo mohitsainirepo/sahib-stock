@@ -7,23 +7,10 @@ import '../models/app_models.dart';
 import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/doc_item_picker_sheet.dart';
 
 class StockTransferScreen extends StatefulWidget {
-  const StockTransferScreen.rawMaterial({
-    super.key,
-    required RawMaterialItem this.rawMaterial,
-  })  : bulkItem = null,
-        module = StockModule.rawMaterial;
-
-  const StockTransferScreen.bulk({
-    super.key,
-    required BulkItem this.bulkItem,
-  })  : rawMaterial = null,
-        module = StockModule.bulk;
-
-  final StockModule module;
-  final RawMaterialItem? rawMaterial;
-  final BulkItem? bulkItem;
+  const StockTransferScreen({super.key});
 
   @override
   State<StockTransferScreen> createState() => _StockTransferScreenState();
@@ -32,23 +19,13 @@ class StockTransferScreen extends StatefulWidget {
 class _StockTransferScreenState extends State<StockTransferScreen> {
   final _formKey = GlobalKey<FormState>();
   final _transferNoCtrl = TextEditingController();
-  final _qtyCtrl = TextEditingController();
   final _vehicleCtrl = TextEditingController();
-  final _batchCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
 
+  String? _sourceId;
   String? _destinationId;
+  final List<DocumentLineItem> _lines = [];
   bool _initialized = false;
-
-  String get _code =>
-      widget.rawMaterial?.code ?? widget.bulkItem?.code ?? '';
-  String get _itemName =>
-      widget.rawMaterial?.name ?? widget.bulkItem?.name ?? '';
-  String get _unit => widget.rawMaterial?.unit ?? widget.bulkItem?.unit ?? '';
-  double get _availableStock =>
-      widget.rawMaterial?.systemStock ?? widget.bulkItem?.systemStock ?? 0;
-  String get _sourceLocationId =>
-      widget.rawMaterial?.locationId ?? widget.bulkItem?.locationId ?? '';
 
   @override
   void didChangeDependencies() {
@@ -56,13 +33,14 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
     if (!_initialized) {
       final ctrl = SahibScope.of(context);
       _transferNoCtrl.text = ctrl.nextTransferNumber();
-      _batchCtrl.text =
-          widget.rawMaterial?.batchNo ?? widget.bulkItem?.batchNo ?? '';
-      final candidates = ctrl.allLocations
-          .where((l) => l.id != _sourceLocationId)
-          .toList();
-      if (candidates.isNotEmpty) {
-        _destinationId = candidates.first.id;
+      final locs = ctrl.accessibleLocations;
+      if (locs.isNotEmpty) {
+        _sourceId = ctrl.selectedLocationId ?? locs.first.id;
+      }
+      final dstCandidates =
+          ctrl.allLocations.where((l) => l.id != _sourceId).toList();
+      if (dstCandidates.isNotEmpty) {
+        _destinationId = dstCandidates.first.id;
       }
       _initialized = true;
     }
@@ -71,40 +49,50 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
   @override
   void dispose() {
     _transferNoCtrl.dispose();
-    _qtyCtrl.dispose();
     _vehicleCtrl.dispose();
-    _batchCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
   }
 
+  Future<void> _addItem() async {
+    final srcId = _sourceId;
+    if (srcId == null) return;
+    final line = await showDocItemPickerSheet(
+      context,
+      locationId: srcId,
+      checkAvailableStock: true,
+      existingItemIds: _lines.map((e) => e.itemId).toSet(),
+    );
+    if (line != null && mounted) {
+      setState(() => _lines.add(line));
+    }
+  }
+
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final dst = _destinationId;
-    if (dst == null) return;
-    final qty = double.tryParse(_qtyCtrl.text.trim()) ?? 0;
-    final ctrl = SahibScope.of(context);
     final pal = context.palette;
+    final src = _sourceId;
+    final dst = _destinationId;
+    if (src == null || dst == null) return;
+    if (_lines.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Add at least one item to transfer.'),
+          backgroundColor: pal.warning,
+        ),
+      );
+      return;
+    }
 
-    final err = widget.module == StockModule.rawMaterial
-        ? ctrl.transferRawMaterial(
-            sourceItem: widget.rawMaterial!,
-            destinationLocationId: dst,
-            quantity: qty,
-            transferNo: _transferNoCtrl.text,
-            vehicleNo: _vehicleCtrl.text,
-            batchNo: _batchCtrl.text,
-            notes: _notesCtrl.text,
-          )
-        : ctrl.transferBulkItem(
-            sourceItem: widget.bulkItem!,
-            destinationLocationId: dst,
-            quantity: qty,
-            transferNo: _transferNoCtrl.text,
-            vehicleNo: _vehicleCtrl.text,
-            batchNo: _batchCtrl.text,
-            notes: _notesCtrl.text,
-          );
+    final ctrl = SahibScope.of(context);
+    final err = ctrl.postTransferDocument(
+      sourceLocationId: src,
+      destinationLocationId: dst,
+      transferNo: _transferNoCtrl.text,
+      vehicleNo: _vehicleCtrl.text,
+      lines: List.of(_lines),
+      notes: _notesCtrl.text,
+    );
 
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -117,7 +105,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Transferred ${SahibFormat.qty(qty, unit: _unit)} to ${ctrl.locationName(dst)} & logged both entries.',
+          'Transferred ${_lines.length} item${_lines.length == 1 ? '' : 's'} to ${ctrl.locationName(dst)} & logged.',
         ),
         backgroundColor: pal.success,
       ),
@@ -128,35 +116,18 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
   Widget build(BuildContext context) {
     final ctrl = SahibScope.of(context);
     final pal = context.palette;
-    final accent =
-        widget.module == StockModule.bulk ? pal.bulk : pal.rawMaterial;
-    final destinations = ctrl.allLocations
-        .where((l) => l.id != _sourceLocationId)
-        .toList();
-
-    final qty = double.tryParse(_qtyCtrl.text.trim()) ?? 0;
-    final dstExistingRm = (_destinationId != null &&
-            widget.module == StockModule.rawMaterial)
-        ? ctrl.findRawMaterialByCodeAt(_code, _destinationId!)
-        : null;
-    final dstExistingBk =
-        (_destinationId != null && widget.module == StockModule.bulk)
-            ? ctrl.findBulkByCodeAt(_code, _destinationId!)
-            : null;
-    final dstHasMatch = dstExistingRm != null || dstExistingBk != null;
-    final dstCurrentQty =
-        dstExistingRm?.systemStock ?? dstExistingBk?.systemStock ?? 0;
+    final sources = ctrl.accessibleLocations;
+    final destinations =
+        ctrl.allLocations.where((l) => l.id != _sourceId).toList();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Stock Transfer'),
-      ),
+      appBar: AppBar(title: const Text('New Stock Transfer')),
       body: destinations.isEmpty
           ? const EmptyState(
               icon: Icons.location_off_outlined,
               title: 'Add another Material Centre first',
               subtitle:
-                  'Stock transfer moves items between two centres. Add a second centre from Profile & Settings → Material Centres.',
+                  'Stock transfer moves items between two centres. Add a second centre in Profile & Settings → Material Centres.',
             )
           : Form(
               key: _formKey,
@@ -164,62 +135,51 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                 keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                 children: [
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(15),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          StatusBadge(
-                            label: '${widget.module.label} · Transfer',
-                            backgroundColor: pal.primarySoft,
-                            textColor: pal.primary,
-                            icon: Icons.compare_arrows_rounded,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _itemName,
-                            style: TextStyle(
-                              fontSize: 16.5,
-                              fontWeight: FontWeight.w800,
-                              color: pal.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            'Code $_code · Available: ${SahibFormat.qty(_availableStock, unit: _unit)}',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: pal.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
                   FormSectionCard(
                     title: 'Transfer Route',
-                    subtitle: 'Atomically deducts source & adds to destination',
-                    icon: Icons.swap_horiz_rounded,
-                    accentColor: accent,
+                    subtitle: 'Moves multiple items together between two centres',
+                    icon: Icons.compare_arrows_rounded,
+                    accentColor: pal.primary,
                     children: [
-                      InputDecorator(
+                      DropdownButtonFormField<String>(
+                        initialValue: _sourceId,
+                        isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'From Centre (Source)',
+                          labelText: 'From Centre (Source) *',
                           prefixIcon: Icon(Icons.location_on_outlined),
                         ),
-                        child: Text(
-                          ctrl.locationName(_sourceLocationId),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: pal.textPrimary,
-                          ),
-                        ),
+                        items: sources
+                            .map(
+                              (l) => DropdownMenuItem(
+                                value: l.id,
+                                child: Text(
+                                  l.name,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null && v != _sourceId) {
+                            setState(() {
+                              _sourceId = v;
+                              _lines.clear();
+                              if (_destinationId == v) {
+                                final alt = ctrl.allLocations
+                                    .where((l) => l.id != v)
+                                    .toList();
+                                _destinationId =
+                                    alt.isEmpty ? null : alt.first.id;
+                              }
+                            });
+                          }
+                        },
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
-                        initialValue: _destinationId,
+                        initialValue: destinations.any((d) => d.id == _destinationId)
+                            ? _destinationId
+                            : destinations.first.id,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'To Centre (Destination) *',
@@ -240,36 +200,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                         validator: (v) =>
                             v == null ? 'Select destination centre' : null,
                       ),
-                      if (_destinationId != null) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(11),
-                          decoration: BoxDecoration(
-                            color: pal.surfaceSubtle,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: pal.border),
-                          ),
-                          child: Text(
-                            dstHasMatch
-                                ? 'Matches existing $_code at ${ctrl.locationName(_destinationId!)} (current: ${SahibFormat.qty(dstCurrentQty, unit: _unit)}${qty > 0 ? ' → ${SahibFormat.qty(dstCurrentQty + qty, unit: _unit)}' : ''}).'
-                                : 'No $_code at ${ctrl.locationName(_destinationId!)} yet — will auto-create it on transfer.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: pal.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  FormSectionCard(
-                    title: 'Transfer Slip Details',
-                    subtitle: 'Quantity, vehicle, batch, and notes',
-                    icon: Icons.description_outlined,
-                    accentColor: accent,
-                    children: [
+                      const SizedBox(height: 12),
                       ResponsiveFormRow(
                         breakpoint: 360,
                         first: TextFormField(
@@ -284,31 +215,6 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                               : null,
                         ),
                         second: TextFormField(
-                          controller: _qtyCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          textInputAction: TextInputAction.next,
-                          onChanged: (_) => setState(() {}),
-                          decoration: InputDecoration(
-                            labelText: 'Transfer Qty ($_unit) *',
-                          ),
-                          validator: (v) {
-                            final parsed = double.tryParse((v ?? '').trim());
-                            if (parsed == null || parsed <= 0) {
-                              return 'Enter > 0';
-                            }
-                            if (parsed > _availableStock) {
-                              return 'Max ${SahibFormat.qty(_availableStock)}';
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      ResponsiveFormRow(
-                        breakpoint: 360,
-                        first: TextFormField(
                           controller: _vehicleCtrl,
                           textCapitalization: TextCapitalization.characters,
                           textInputAction: TextInputAction.next,
@@ -316,21 +222,60 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                             labelText: 'Vehicle / Driver',
                           ),
                         ),
-                        second: TextFormField(
-                          controller: _batchCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
-                            labelText: 'Batch No.',
-                          ),
-                        ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  FormSectionCard(
+                    title: 'Items to Transfer (${_lines.length})',
+                    subtitle: 'Auto-matches by code or creates items at destination',
+                    icon: Icons.format_list_bulleted_rounded,
+                    accentColor: pal.primary,
+                    children: [
+                      if (_lines.isEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: pal.surfaceSubtle,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: pal.border),
+                          ),
+                          child: Text(
+                            'No items added yet. Tap "Add Item" below to build the transfer list.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: pal.textSecondary,
+                            ),
+                          ),
+                        )
+                      else
+                        for (int i = 0; i < _lines.length; i++) ...[
+                          _TransferLineRow(
+                            line: _lines[i],
+                            onRemove: () => setState(() => _lines.removeAt(i)),
+                          ),
+                          if (i < _lines.length - 1) const SizedBox(height: 8),
+                        ],
                       const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _addItem,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('Add Item'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  FormSectionCard(
+                    title: 'Remarks',
+                    icon: Icons.notes_rounded,
+                    accentColor: pal.primary,
+                    children: [
                       TextFormField(
                         controller: _notesCtrl,
                         maxLines: 2,
                         decoration: const InputDecoration(
-                          labelText: 'Remarks / Reason',
+                          labelText: 'Transfer Remarks (optional)',
                         ),
                       ),
                     ],
@@ -363,8 +308,8 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                         child: FilledButton.icon(
                           onPressed: _submit,
                           icon: const Icon(Icons.compare_arrows_rounded, size: 18),
-                          label: const Text(
-                            'Confirm Transfer',
+                          label: Text(
+                            'Transfer (${_lines.length})',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -375,6 +320,84 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                 ),
               ),
             ),
+    );
+  }
+}
+
+class _TransferLineRow extends StatelessWidget {
+  const _TransferLineRow({required this.line, required this.onRemove});
+
+  final DocumentLineItem line;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = context.palette;
+    final isBulk = line.module == StockModule.bulk;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: pal.surfaceSubtle,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: pal.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    StatusBadge(
+                      label: isBulk ? 'Bulk' : 'Raw Mat.',
+                      backgroundColor:
+                          isBulk ? pal.bulkSoft : pal.rawMaterialSoft,
+                      textColor: isBulk ? pal.bulk : pal.rawMaterial,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        SahibFormat.qty(line.quantity, unit: line.unit),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: pal.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  line.itemName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: pal.textPrimary,
+                  ),
+                ),
+                Text(
+                  '${line.itemCode}${line.batchNo.isNotEmpty ? ' · Batch ${line.batchNo}' : ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: pal.textMuted),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Remove item',
+            onPressed: onRemove,
+            icon: Icon(Icons.delete_outline_rounded, color: pal.danger, size: 20),
+          ),
+        ],
+      ),
     );
   }
 }
