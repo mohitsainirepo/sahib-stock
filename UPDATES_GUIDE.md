@@ -16,10 +16,10 @@ Then copy `android/key.properties.example` to `android/key.properties` and fill 
 
 ## 2. Choose Where Updates Live
 
-### Option A — GitHub Releases (Active)
+### Option A — GitHub `releases` Branch (Active — Instant Push)
 This repository is connected to **`https://github.com/mohitsainirepo/sahib-stock`**.
 The app automatically checks:
-`https://api.github.com/repos/mohitsainirepo/sahib-stock/releases/latest`
+`https://raw.githubusercontent.com/mohitsainirepo/sahib-stock/releases/version.json`
 
 When releasing a new version:
 - Bump `version` in `pubspec.yaml` (e.g., `1.1.0+2` → `1.2.0+3`).
@@ -27,7 +27,8 @@ When releasing a new version:
   ```bash
   flutter build apk --release
   ```
-- Create a GitHub Release tagged `v1.2.0+3`, add release notes (include `[FORCE]` anywhere in the notes to make the update mandatory), and attach `build/app/outputs/flutter-apk/app-release.apk`.
+- Update `version.json` and `sahib-stock-latest.apk` on the orphan `releases` branch and push (`git push -f origin releases`).
+- Keeping an orphan `releases` branch keeps `main` lightweight while serving fast public HTTPS downloads with no token required inside the APK.
 
 ### Option B — Custom `version.json` (Firebase / Any HTTPS Host)
 Host a JSON file like:
