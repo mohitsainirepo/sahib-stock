@@ -105,7 +105,7 @@ class _AddRawMaterialScreenState extends State<AddRawMaterialScreen> {
     Navigator.pop(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Added "${_nameCtrl.text.trim()}" & recorded in Audit Log.'),
+        content: Text('Added "${_nameCtrl.text.trim()}" & logged in Audit Trail.'),
         backgroundColor: pal.success,
       ),
     );
@@ -116,7 +116,6 @@ class _AddRawMaterialScreenState extends State<AddRawMaterialScreen> {
     final ctrl = SahibScope.of(context);
     final pal = context.palette;
     final locations = ctrl.accessibleLocations;
-    final pad = Responsive.horizontalPadding(MediaQuery.sizeOf(context).width);
 
     return Scaffold(
       appBar: AppBar(
@@ -125,217 +124,220 @@ class _AddRawMaterialScreenState extends State<AddRawMaterialScreen> {
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: EdgeInsets.fromLTRB(pad, 16, pad, 108),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           children: [
-            ResponsiveContainer(
-              maxWidth: 780,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  FormSectionCard(
-                    title: 'Basic Details',
-                    subtitle: 'Code, name, and raw material classification',
-                    icon: Icons.science_outlined,
-                    accentColor: pal.rawMaterial,
-                    children: [
-                      ResponsiveFormRow(
-                        first: TextFormField(
-                          controller: _codeCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(
-                            labelText: 'Item Code / SKU *',
-                            hintText: 'e.g., RM-TEC-110',
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Item code is required'
-                              : null,
-                        ),
-                        second: DropdownButtonFormField<String>(
-                          initialValue: _locationId,
-                          decoration: const InputDecoration(
-                            labelText: 'Location / Godown *',
-                          ),
-                          items: locations
-                              .map(
-                                (l) => DropdownMenuItem(
-                                  value: l.id,
-                                  child: Text(l.name),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) => setState(() => _locationId = v),
-                          validator: (v) =>
-                              v == null ? 'Select a location' : null,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _nameCtrl,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Material Name *',
-                          hintText: 'e.g., Chlorpyrifos Technical 94%',
-                        ),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Material name is required'
-                            : null,
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Category',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: pal.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: RawMaterialCategory.values.map((cat) {
-                          return ChoiceChip(
-                            label: Text(cat.label),
-                            selected: _category == cat,
-                            onSelected: (_) => setState(() => _category = cat),
-                          );
-                        }).toList(),
-                      ),
-                    ],
+            FormSectionCard(
+              title: 'Basic Details',
+              subtitle: 'Code, location, name, and category',
+              icon: Icons.science_outlined,
+              accentColor: pal.rawMaterial,
+              children: [
+                TextFormField(
+                  controller: _codeCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Item Code / SKU *',
+                    hintText: 'e.g., RM-TEC-110',
                   ),
-                  const SizedBox(height: 14),
-                  FormSectionCard(
-                    title: 'Stock & Packing',
-                    subtitle: 'Default values pre-fill the physical stock calculator',
-                    icon: Icons.inventory_2_outlined,
-                    accentColor: pal.rawMaterial,
-                    children: [
-                      ResponsiveFormRow(
-                        first: DropdownButtonFormField<String>(
-                          initialValue: _unit,
-                          decoration: const InputDecoration(
-                            labelText: 'Base Unit',
-                          ),
-                          items: _units
-                              .map(
-                                (u) => DropdownMenuItem(
-                                  value: u,
-                                  child: Text(u),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) setState(() => _unit = v);
-                          },
-                        ),
-                        second: TextFormField(
-                          controller: _packCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: InputDecoration(
-                            labelText: 'Default Pack / Drum Size ($_unit)',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      ResponsiveFormRow(
-                        first: TextFormField(
-                          controller: _openingCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: InputDecoration(
-                            labelText: 'Opening Stock ($_unit)',
-                          ),
-                          validator: (v) {
-                            final parsed = double.tryParse((v ?? '').trim());
-                            if (parsed == null || parsed < 0) {
-                              return 'Enter 0 or a positive number';
-                            }
-                            return null;
-                          },
-                        ),
-                        second: TextFormField(
-                          controller: _minCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: InputDecoration(
-                            labelText: 'Low Stock Alert ($_unit)',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _tareCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Default Tare Weight ($_unit)',
-                          helperText: 'Optional empty drum/bag weight for net calculation',
-                        ),
-                      ),
-                    ],
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Item code is required'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _nameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Material Name *',
+                    hintText: 'e.g., Chlorpyrifos Technical 94%',
                   ),
-                  const SizedBox(height: 14),
-                  FormSectionCard(
-                    title: 'Supplier & Batch',
-                    subtitle: 'Traceability metadata for audits and expiry tracking',
-                    icon: Icons.verified_outlined,
-                    accentColor: pal.rawMaterial,
-                    children: [
-                      ResponsiveFormRow(
-                        first: TextFormField(
-                          controller: _supplierCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Supplier Name',
-                            hintText: 'e.g., Gujarat Agro Chem',
-                          ),
-                        ),
-                        second: TextFormField(
-                          controller: _batchCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(
-                            labelText: 'Initial Batch / Lot No.',
-                            hintText: 'e.g., CH-2612-A',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: _pickExpiryDate,
-                        child: InputDecorator(
-                          decoration: InputDecoration(
-                            labelText: 'Expiry Date (Optional)',
-                            prefixIcon: const Icon(Icons.event_outlined),
-                            suffixIcon: _expiryDate != null
-                                ? IconButton(
-                                    tooltip: 'Clear date',
-                                    icon: const Icon(Icons.close_rounded),
-                                    onPressed: () =>
-                                        setState(() => _expiryDate = null),
-                                  )
-                                : null,
-                          ),
-                          child: Text(
-                            _expiryDate == null
-                                ? 'Tap to select date'
-                                : SahibFormat.shortDate(_expiryDate!),
-                            style: TextStyle(
-                              color: _expiryDate == null
-                                  ? pal.textMuted
-                                  : pal.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Material name is required'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _locationId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Location / Godown *',
                   ),
-                ],
-              ),
+                  items: locations
+                      .map(
+                        (l) => DropdownMenuItem(
+                          value: l.id,
+                          child: Text(l.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) => setState(() => _locationId = v),
+                  validator: (v) => v == null ? 'Select a location' : null,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Category',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: pal.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: RawMaterialCategory.values.map((cat) {
+                    return ChoiceChip(
+                      label: Text(cat.label),
+                      showCheckmark: false,
+                      selected: _category == cat,
+                      onSelected: (_) => setState(() => _category = cat),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            FormSectionCard(
+              title: 'Stock & Packing',
+              subtitle: 'Pre-fills the physical stock calculator',
+              icon: Icons.inventory_2_outlined,
+              accentColor: pal.rawMaterial,
+              children: [
+                ResponsiveFormRow(
+                  breakpoint: 360,
+                  first: DropdownButtonFormField<String>(
+                    initialValue: _unit,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Base Unit',
+                    ),
+                    items: _units
+                        .map(
+                          (u) => DropdownMenuItem(
+                            value: u,
+                            child: Text(u),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _unit = v);
+                    },
+                  ),
+                  second: TextFormField(
+                    controller: _packCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: 'Pack Size ($_unit)',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ResponsiveFormRow(
+                  breakpoint: 360,
+                  first: TextFormField(
+                    controller: _openingCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: 'Opening ($_unit)',
+                    ),
+                    validator: (v) {
+                      final parsed = double.tryParse((v ?? '').trim());
+                      if (parsed == null || parsed < 0) {
+                        return 'Enter 0 or more';
+                      }
+                      return null;
+                    },
+                  ),
+                  second: TextFormField(
+                    controller: _minCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: 'Min Alert ($_unit)',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _tareCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  textInputAction: TextInputAction.next,
+                  decoration: InputDecoration(
+                    labelText: 'Default Tare Weight ($_unit)',
+                    helperText: 'Optional empty drum/bag weight',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            FormSectionCard(
+              title: 'Supplier & Batch',
+              subtitle: 'Traceability metadata for audits and expiry',
+              icon: Icons.verified_outlined,
+              accentColor: pal.rawMaterial,
+              children: [
+                TextFormField(
+                  controller: _supplierCtrl,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Supplier Name',
+                    hintText: 'e.g., Gujarat Agro Chem',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _batchCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration(
+                    labelText: 'Initial Batch / Lot No.',
+                    hintText: 'e.g., CH-2612-A',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _pickExpiryDate,
+                  child: InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: 'Expiry Date (Optional)',
+                      prefixIcon: const Icon(Icons.event_outlined),
+                      suffixIcon: _expiryDate != null
+                          ? IconButton(
+                              tooltip: 'Clear date',
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () =>
+                                  setState(() => _expiryDate = null),
+                            )
+                          : null,
+                    ),
+                    child: Text(
+                      _expiryDate == null
+                          ? 'Tap to select date'
+                          : SahibFormat.shortDate(_expiryDate!),
+                      style: TextStyle(
+                        color: _expiryDate == null
+                            ? pal.textMuted
+                            : pal.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -346,29 +348,31 @@ class _AddRawMaterialScreenState extends State<AddRawMaterialScreen> {
           border: Border(top: BorderSide(color: pal.border)),
         ),
         child: SafeArea(
+          top: false,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: pad, vertical: 12),
-            child: ResponsiveContainer(
-              maxWidth: 780,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Cancel'),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    onPressed: _save,
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: const Text(
+                      'Save Material',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton.icon(
-                      onPressed: _save,
-                      icon: const Icon(Icons.check_rounded, size: 18),
-                      label: const Text('Save Raw Material'),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

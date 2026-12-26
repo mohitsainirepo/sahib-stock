@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:sahib_stock/app.dart';
 import 'package:sahib_stock/core/services/app_updater_service.dart';
+import 'package:sahib_stock/core/utils/responsive.dart';
 import 'package:sahib_stock/core/utils/stock_calculator.dart';
 import 'package:sahib_stock/models/app_models.dart';
 
@@ -140,62 +141,128 @@ void main() {
     });
   });
 
-  testWidgets('SahibApp login, full-screen Add Raw Material, and Settings work',
+  testWidgets('ResponsiveContainer never stretches vertically', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: ResponsiveContainer(
+            child: SizedBox(height: 56, child: Text('Bottom')),
+          ),
+          body: Center(child: Text('Body')),
+        ),
+      ),
+    );
+    final bottomRect = tester.getRect(find.byType(ResponsiveContainer));
+    expect(bottomRect.height, lessThan(100));
+    expect(bottomRect.top, greaterThan(400));
+  });
+
+  testWidgets('Full mobile Android audit (360x800) across all screens & sheets',
       (tester) async {
-    tester.view.physicalSize = const Size(1100, 800);
+    tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(const SahibApp());
     await tester.pumpAndSettle();
 
+    // 1. Login
     expect(find.text('Sahib Stock'), findsOneWidget);
-    expect(find.text('Sign In'), findsOneWidget);
-
     await tester.tap(find.text('Sign In'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
 
-    // Wide screen shows NavigationRail with Settings
-    expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Sahib Pesticides & Fertilizer'), findsOneWidget);
+    // 2. Dashboard -> Open full-screen Add Raw Material & verify bottom bar stays at bottom!
+    final newMat = find.text('New Material');
+    await tester.ensureVisible(newMat);
+    await tester.pumpAndSettle();
+    await tester.tap(newMat);
+    await tester.pumpAndSettle();
 
-    // Open full-screen Add Raw Material page (not a popup dialog)
-    final newRmFinder = find.text('New Raw Material');
-    await tester.ensureVisible(newRmFinder);
-    await tester.pumpAndSettle();
-    await tester.tap(newRmFinder);
-    await tester.pumpAndSettle();
-    expect(find.text('Add Raw Material'), findsOneWidget);
-    expect(find.text('Save Raw Material'), findsOneWidget);
+    final rmAppBarRect = tester.getRect(find.text('Add Raw Material'));
+    final rmSaveRect = tester.getRect(find.text('Save Material'));
+    expect(rmAppBarRect.top, lessThan(80));
+    expect(rmSaveRect.top, greaterThan(680));
+    expect(find.text('Basic Details'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
+    expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    // Navigate to Settings & Profile
-    await tester.tap(find.text('Settings'));
+    // 3. Dashboard -> Open full-screen Add Bulk & verify bottom bar stays at bottom!
+    final newBulk = find.text('New Bulk');
+    await tester.ensureVisible(newBulk);
     await tester.pumpAndSettle();
-    expect(find.text('Appearance & Theme'), findsOneWidget);
-    expect(find.text('Workspace Customisation'), findsOneWidget);
+    await tester.tap(newBulk);
+    await tester.pumpAndSettle();
 
-    // Switch to Dark mode live
-    await tester.tap(find.text('Dark'));
+    final bkAppBarRect = tester.getRect(find.text('Add Bulk Product'));
+    final bkSaveRect = tester.getRect(find.text('Save Bulk'));
+    expect(bkAppBarRect.top, lessThan(80));
+    expect(bkSaveRect.top, greaterThan(680));
+    expect(find.text('Bulk Formulation & Location'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // 4. Raw Material tab + Movement sheet + Calculator sheet
+    await tester.tap(find.byIcon(Icons.science_outlined).last);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-  });
 
-  testWidgets('SahibApp renders cleanly on compact phone viewport',
-      (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(const SahibApp());
+    await tester.tap(find.text('In / Out').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sign In'));
+    expect(find.text('Record Inward'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byIcon(Icons.close_rounded));
     await tester.pumpAndSettle();
 
-    expect(find.byType(NavigationBar), findsOneWidget);
+    await tester.tap(find.text('Count').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Packs + Loose'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+
+    // 5. Bulk tab + Dip/Count sheet
+    await tester.tap(find.byIcon(Icons.propane_tank_outlined).last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Dip / Count').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Tank Dip'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+
+    // 6. Approvals & Audit tabs
+    await tester.tap(find.byIcon(Icons.fact_check_outlined).last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byIcon(Icons.history_outlined).last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // 7. Profile & Settings (open from avatar), test Edit Name + Dark mode + Large text!
+    await tester.tap(find.text('HS'));
+    await tester.pumpAndSettle();
+    expect(find.text('Profile & Settings'), findsOneWidget);
+    expect(find.text('Appearance & Theme'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.edit_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Save Name'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Large'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 }

@@ -92,15 +92,15 @@ class _MovementEntrySheetState extends State<MovementEntrySheet> {
     final accent = widget.module == StockModule.bulk ? pal.bulk : pal.rawMaterial;
     final onAccent = pal.isDark ? const Color(0xFF071326) : Colors.white;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 18,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 4,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        ),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -158,6 +158,7 @@ class _MovementEntrySheetState extends State<MovementEntrySheet> {
               ),
               const SizedBox(height: 14),
               SegmentedButton<MovementType>(
+                showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(
                     value: MovementType.inward,

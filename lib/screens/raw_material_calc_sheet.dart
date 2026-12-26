@@ -151,15 +151,15 @@ class _RawMaterialCalcSheetState extends State<RawMaterialCalcSheet> {
     );
     final isMatched = variance.abs() < 0.01;
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 18,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 4,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        ),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -252,6 +252,7 @@ class _RawMaterialCalcSheetState extends State<RawMaterialCalcSheet> {
               ),
               const SizedBox(height: 12),
               SegmentedButton<int>(
+                showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(
                     value: 0,

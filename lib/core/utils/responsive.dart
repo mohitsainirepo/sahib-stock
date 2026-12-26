@@ -1,42 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Breakpoints and layout helpers for clean phone, tablet, and desktop layouts.
+/// Mobile-first Android layout helpers.
 class Responsive {
   Responsive._();
 
-  static const double mediumBreakpoint = 680;
-  static const double expandedBreakpoint = 1040;
+  static const double horizontalPad = 16;
 
-  static bool isCompact(BuildContext context) =>
-      MediaQuery.sizeOf(context).width < mediumBreakpoint;
-
-  static bool isMedium(BuildContext context) {
-    final w = MediaQuery.sizeOf(context).width;
-    return w >= mediumBreakpoint && w < expandedBreakpoint;
-  }
-
-  static bool isExpanded(BuildContext context) =>
-      MediaQuery.sizeOf(context).width >= expandedBreakpoint;
-
-  static int gridColumns(double width, {int maxColumns = 3}) {
-    if (width >= 1060) return maxColumns;
-    if (width >= 660) return maxColumns >= 2 ? 2 : 1;
-    return 1;
-  }
-
-  static double horizontalPadding(double width) {
-    if (width >= 1060) return 28;
-    if (width >= 660) return 20;
-    return 16;
-  }
+  /// Places two form fields side-by-side only when there is comfortable phone room.
+  static int pairColumns(double width, {double minPairWidth = 440}) =>
+      width >= minPairWidth ? 2 : 1;
 }
 
-/// Constrains wide layouts cleanly while keeping full width on phones.
+/// Constrains content width cleanly on large phones/landscape WITHOUT ever
+/// stretching vertically (heightFactor: 1.0 prevents Scaffold.bottomNavigationBar bugs).
 class ResponsiveContainer extends StatelessWidget {
   const ResponsiveContainer({
     super.key,
     required this.child,
-    this.maxWidth = 1180,
+    this.maxWidth = 640,
     this.padding,
   });
 
@@ -46,17 +27,20 @@ class ResponsiveContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final inner =
+        padding != null ? Padding(padding: padding!, child: child) : child;
     return Align(
       alignment: Alignment.topCenter,
+      heightFactor: 1.0,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
-        child: padding != null ? Padding(padding: padding!, child: child) : child,
+        child: inner,
       ),
     );
   }
 }
 
-/// Renders [children] in a responsive grid without nested scrollable overflow.
+/// Renders [children] in a 1- or 2-column grid cleanly without nested scrolling.
 class ResponsiveCardGrid extends StatelessWidget {
   const ResponsiveCardGrid({
     super.key,
@@ -75,6 +59,7 @@ class ResponsiveCardGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     if (columns <= 1) {
       return Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (int i = 0; i < children.length; i++) ...[
@@ -110,18 +95,21 @@ class ResponsiveCardGrid extends StatelessWidget {
       }
     }
 
-    return Column(children: rows);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: rows,
+    );
   }
 }
 
-/// Places two form fields side-by-side on medium/wide screens and stacks them on small phones.
+/// Side-by-side form fields when wide enough (e.g., landscape phone), stacked on portrait phones.
 class ResponsiveFormRow extends StatelessWidget {
   const ResponsiveFormRow({
     super.key,
     required this.first,
     required this.second,
     this.spacing = 12,
-    this.breakpoint = 520,
+    this.breakpoint = 460,
   });
 
   final Widget first;
@@ -144,6 +132,7 @@ class ResponsiveFormRow extends StatelessWidget {
           );
         }
         return Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             first,

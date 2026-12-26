@@ -111,7 +111,7 @@ class _AddBulkItemScreenState extends State<AddBulkItemScreen> {
     Navigator.pop(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Added "${_nameCtrl.text.trim()}" & recorded in Audit Log.'),
+        content: Text('Added "${_nameCtrl.text.trim()}" & logged in Audit Trail.'),
         backgroundColor: pal.success,
       ),
     );
@@ -122,271 +122,278 @@ class _AddBulkItemScreenState extends State<AddBulkItemScreen> {
     final ctrl = SahibScope.of(context);
     final pal = context.palette;
     final locations = ctrl.accessibleLocations;
-    final pad = Responsive.horizontalPadding(MediaQuery.sizeOf(context).width);
     final density = double.tryParse(_densityCtrl.text.trim()) ?? 1.0;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Add Bulk Tank / Product'),
+        title: const Text('Add Bulk Product'),
       ),
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: EdgeInsets.fromLTRB(pad, 16, pad, 108),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           children: [
-            ResponsiveContainer(
-              maxWidth: 780,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  FormSectionCard(
-                    title: 'Bulk Formulation & Location',
-                    subtitle: 'Identify the product and its assigned tank farm or bay',
-                    icon: Icons.propane_tank_outlined,
-                    accentColor: pal.bulk,
-                    children: [
-                      ResponsiveFormRow(
-                        first: TextFormField(
-                          controller: _codeCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(
-                            labelText: 'Bulk Code *',
-                            hintText: 'e.g., BK-HRB-09',
+            FormSectionCard(
+              title: 'Bulk Formulation & Location',
+              subtitle: 'Identify the product and its tank or bay',
+              icon: Icons.propane_tank_outlined,
+              accentColor: pal.bulk,
+              children: [
+                ResponsiveFormRow(
+                  breakpoint: 360,
+                  first: TextFormField(
+                    controller: _codeCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Bulk Code *',
+                      hintText: 'BK-HRB-09',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Required'
+                        : null,
+                  ),
+                  second: TextFormField(
+                    controller: _bayCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Tank / Bay ID *',
+                      hintText: 'TANK-B2',
+                    ),
+                    validator: (v) => (v == null || v.trim().isEmpty)
+                        ? 'Required'
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _nameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Formulation Name *',
+                    hintText: 'e.g., Chlorpyrifos 20% EC Bulk',
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Formulation name is required'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _locationId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Location / Tank Farm *',
+                  ),
+                  items: locations
+                      .map(
+                        (l) => DropdownMenuItem(
+                          value: l.id,
+                          child: Text(l.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) => setState(() => _locationId = v),
+                  validator: (v) => v == null ? 'Select a location' : null,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Container Type',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: pal.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: BulkContainerType.values.map((type) {
+                    return ChoiceChip(
+                      label: Text(type.label),
+                      showCheckmark: false,
+                      selected: _containerType == type,
+                      selectedColor: pal.bulkSoft,
+                      onSelected: (_) => setState(() => _containerType = type),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            FormSectionCard(
+              title: 'Capacity & Calibration',
+              subtitle: 'For dip readings and L ↔ kg conversion',
+              icon: Icons.straighten_rounded,
+              accentColor: pal.bulk,
+              children: [
+                ResponsiveFormRow(
+                  breakpoint: 360,
+                  first: DropdownButtonFormField<String>(
+                    initialValue: _unit,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Base Unit',
+                    ),
+                    items: _units
+                        .map(
+                          (u) => DropdownMenuItem(
+                            value: u,
+                            child: Text(u),
                           ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Bulk code is required'
-                              : null,
-                        ),
-                        second: TextFormField(
-                          controller: _bayCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(
-                            labelText: 'Tank / Bay ID *',
-                            hintText: 'e.g., TANK-B2',
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Tank or bay ID is required'
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: _nameCtrl,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Formulation Name *',
-                          hintText: 'e.g., Chlorpyrifos 20% EC Bulk',
-                        ),
-                        validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'Formulation name is required'
-                            : null,
-                      ),
-                      const SizedBox(height: 14),
-                      DropdownButtonFormField<String>(
-                        initialValue: _locationId,
-                        decoration: const InputDecoration(
-                          labelText: 'Location / Tank Farm *',
-                        ),
-                        items: locations
-                            .map(
-                              (l) => DropdownMenuItem(
-                                value: l.id,
-                                child: Text(l.name),
-                              ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setState(() => _unit = v);
+                    },
+                  ),
+                  second: TextFormField(
+                    controller: _capCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: 'Capacity ($_unit) *',
+                    ),
+                    validator: (v) {
+                      final parsed = double.tryParse((v ?? '').trim());
+                      if (parsed == null || parsed <= 0) {
+                        return 'Enter > 0';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ResponsiveFormRow(
+                  breakpoint: 360,
+                  first: TextFormField(
+                    controller: _densityCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'Density (kg/L)',
+                    ),
+                  ),
+                  second: TextFormField(
+                    controller: _lPerCmCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Dip (L per cm)',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: pal.bulkSoft,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '1,000 L = ${SahibFormat.qty(1000 * (density <= 0 ? 1 : density), unit: 'kg')} at ${density.toStringAsFixed(2)} kg/L',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: pal.bulk,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            FormSectionCard(
+              title: 'Opening Stock & Batch',
+              subtitle: 'Starting quantity and traceability details',
+              icon: Icons.inventory_2_outlined,
+              accentColor: pal.bulk,
+              children: [
+                ResponsiveFormRow(
+                  breakpoint: 360,
+                  first: TextFormField(
+                    controller: _openingCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: 'Opening ($_unit)',
+                    ),
+                  ),
+                  second: TextFormField(
+                    controller: _minCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: 'Min Alert ($_unit)',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ResponsiveFormRow(
+                  breakpoint: 360,
+                  first: TextFormField(
+                    controller: _containerSizeCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: TextInputAction.next,
+                    decoration: InputDecoration(
+                      labelText: 'Drum/IBC ($_unit)',
+                    ),
+                  ),
+                  second: TextFormField(
+                    controller: _batchCtrl,
+                    textCapitalization: TextCapitalization.characters,
+                    textInputAction: TextInputAction.done,
+                    decoration: const InputDecoration(
+                      labelText: 'Batch No.',
+                      hintText: 'BLK-CH20-90',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _pickExpiryDate,
+                  child: InputDecorator(
+                    decoration: InputDecoration(
+                      labelText: 'Expiry Date (Optional)',
+                      prefixIcon: const Icon(Icons.event_outlined),
+                      suffixIcon: _expiryDate != null
+                          ? IconButton(
+                              tooltip: 'Clear date',
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () =>
+                                  setState(() => _expiryDate = null),
                             )
-                            .toList(),
-                        onChanged: (v) => setState(() => _locationId = v),
-                        validator: (v) =>
-                            v == null ? 'Select a location' : null,
+                          : null,
+                    ),
+                    child: Text(
+                      _expiryDate == null
+                          ? 'Tap to select date'
+                          : SahibFormat.shortDate(_expiryDate!),
+                      style: TextStyle(
+                        color: _expiryDate == null
+                            ? pal.textMuted
+                            : pal.textPrimary,
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'Container Type',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: pal.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: BulkContainerType.values.map((type) {
-                          return ChoiceChip(
-                            label: Text(type.label),
-                            selected: _containerType == type,
-                            selectedColor: pal.bulkSoft,
-                            onSelected: (_) =>
-                                setState(() => _containerType = type),
-                          );
-                        }).toList(),
-                      ),
-                    ],
+                    ),
                   ),
-                  const SizedBox(height: 14),
-                  FormSectionCard(
-                    title: 'Capacity & Calibration',
-                    subtitle: 'Used for dip readings and L ↔ kg density conversions',
-                    icon: Icons.straighten_rounded,
-                    accentColor: pal.bulk,
-                    children: [
-                      ResponsiveFormRow(
-                        first: DropdownButtonFormField<String>(
-                          initialValue: _unit,
-                          decoration: const InputDecoration(
-                            labelText: 'Base Unit',
-                          ),
-                          items: _units
-                              .map(
-                                (u) => DropdownMenuItem(
-                                  value: u,
-                                  child: Text(u),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) {
-                            if (v != null) setState(() => _unit = v);
-                          },
-                        ),
-                        second: TextFormField(
-                          controller: _capCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: InputDecoration(
-                            labelText: 'Total Capacity ($_unit) *',
-                          ),
-                          validator: (v) {
-                            final parsed = double.tryParse((v ?? '').trim());
-                            if (parsed == null || parsed <= 0) {
-                              return 'Enter capacity > 0';
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      ResponsiveFormRow(
-                        first: TextFormField(
-                          controller: _densityCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            labelText: 'Density / Specific Gravity (kg/L)',
-                          ),
-                        ),
-                        second: TextFormField(
-                          controller: _lPerCmCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                            labelText: 'Tank Dip Factor (L per cm)',
-                            hintText: '0 if not a calibrated tank',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: pal.bulkSoft,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          'Conversion preview: 1,000 L = ${SahibFormat.qty(1000 * (density <= 0 ? 1 : density), unit: 'kg')} at ${density.toStringAsFixed(2)} kg/L',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: pal.bulk,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  FormSectionCard(
-                    title: 'Opening Stock & Batch',
-                    subtitle: 'Starting quantity and traceability details',
-                    icon: Icons.inventory_2_outlined,
-                    accentColor: pal.bulk,
-                    children: [
-                      ResponsiveFormRow(
-                        first: TextFormField(
-                          controller: _openingCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: InputDecoration(
-                            labelText: 'Opening Stock ($_unit)',
-                          ),
-                        ),
-                        second: TextFormField(
-                          controller: _minCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: InputDecoration(
-                            labelText: 'Low Stock Alert ($_unit)',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      ResponsiveFormRow(
-                        first: TextFormField(
-                          controller: _containerSizeCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: InputDecoration(
-                            labelText: 'Default Drum / IBC Size ($_unit)',
-                          ),
-                        ),
-                        second: TextFormField(
-                          controller: _batchCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(
-                            labelText: 'Initial Batch No.',
-                            hintText: 'e.g., BLK-CH20-90',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: _pickExpiryDate,
-                        child: InputDecorator(
-                          decoration: InputDecoration(
-                            labelText: 'Expiry Date (Optional)',
-                            prefixIcon: const Icon(Icons.event_outlined),
-                            suffixIcon: _expiryDate != null
-                                ? IconButton(
-                                    tooltip: 'Clear date',
-                                    icon: const Icon(Icons.close_rounded),
-                                    onPressed: () =>
-                                        setState(() => _expiryDate = null),
-                                  )
-                                : null,
-                          ),
-                          child: Text(
-                            _expiryDate == null
-                                ? 'Tap to select date'
-                                : SahibFormat.shortDate(_expiryDate!),
-                            style: TextStyle(
-                              color: _expiryDate == null
-                                  ? pal.textMuted
-                                  : pal.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         ),
@@ -397,34 +404,35 @@ class _AddBulkItemScreenState extends State<AddBulkItemScreen> {
           border: Border(top: BorderSide(color: pal.border)),
         ),
         child: SafeArea(
+          top: false,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: pad, vertical: 12),
-            child: ResponsiveContainer(
-              maxWidth: 780,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('Cancel'),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: pal.bulk,
+                      foregroundColor: pal.onBulk,
+                    ),
+                    onPressed: _save,
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: const Text(
+                      'Save Bulk',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: pal.bulk,
-                        foregroundColor:
-                            pal.isDark ? const Color(0xFF042220) : Colors.white,
-                      ),
-                      onPressed: _save,
-                      icon: const Icon(Icons.check_rounded, size: 18),
-                      label: const Text('Save Bulk Product'),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

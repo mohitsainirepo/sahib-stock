@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/sahib_theme.dart';
 import '../core/utils/formatters.dart';
-import '../core/utils/responsive.dart';
 import '../models/app_models.dart';
 import '../models/enums.dart';
 import '../state/sahib_controller.dart';
@@ -61,183 +60,179 @@ class _RawMaterialScreenState extends State<RawMaterialScreen> {
           ? FloatingActionButton.extended(
               heroTag: 'add_raw_material',
               backgroundColor: pal.rawMaterial,
-              foregroundColor: pal.isDark ? const Color(0xFF071326) : Colors.white,
+              foregroundColor: pal.onPrimary,
               onPressed: _openAddScreen,
               icon: const Icon(Icons.add_rounded),
               label: const Text('Add Material'),
             )
           : null,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final pad = Responsive.horizontalPadding(constraints.maxWidth);
-          final cols = Responsive.gridColumns(constraints.maxWidth, maxColumns: 3);
-
-          return ListView(
-            padding: const EdgeInsets.only(bottom: 92),
-            children: [
-              ResponsiveContainer(
-                child: LocationFilterBar(horizontalPadding: pad),
-              ),
-              ResponsiveContainer(
-                padding: EdgeInsets.symmetric(horizontal: pad),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ResponsiveFormRow(
-                      breakpoint: 640,
-                      first: SegmentedButton<bool>(
-                        segments: [
-                          ButtonSegment(
-                            value: false,
-                            icon: const Icon(Icons.inventory_2_outlined, size: 17),
-                            label: Text('Stock (${items.length})'),
-                          ),
-                          ButtonSegment(
-                            value: true,
-                            icon: const Icon(Icons.swap_vert_rounded, size: 17),
-                            label: Text('In/Out (${rmMovements.length})'),
-                          ),
-                        ],
-                        selected: {_showMovementsTab},
-                        onSelectionChanged: (s) =>
-                            setState(() => _showMovementsTab = s.first),
-                      ),
-                      second: _showMovementsTab
-                          ? const SizedBox.shrink()
-                          : TextField(
-                              onChanged: (v) => setState(() => _search = v),
-                              decoration: const InputDecoration(
-                                hintText: 'Search Technical, Solvent, Emulsifier...',
-                                prefixIcon: Icon(Icons.search_rounded, size: 20),
-                                isDense: true,
-                              ),
-                            ),
+      body: ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.only(bottom: 96),
+        children: [
+          const LocationFilterBar(horizontalPadding: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(
+                      value: false,
+                      icon: const Icon(Icons.inventory_2_outlined, size: 17),
+                      label: Text('Stock (${items.length})', maxLines: 1),
                     ),
-                    if (!_showMovementsTab) ...[
-                      const SizedBox(height: 10),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: FilterChip(
-                                label: const Text('All'),
-                                showCheckmark: false,
-                                selected: _selectedCategory == null,
-                                onSelected: (_) =>
-                                    setState(() => _selectedCategory = null),
-                              ),
-                            ),
-                            ...RawMaterialCategory.values.map(
-                              (cat) => Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: FilterChip(
-                                  label: Text(cat.label),
-                                  showCheckmark: false,
-                                  selected: _selectedCategory == cat,
-                                  onSelected: (_) =>
-                                      setState(() => _selectedCategory = cat),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (items.isEmpty)
-                        EmptyState(
-                          icon: Icons.science_outlined,
-                          title: 'No raw materials found',
-                          subtitle: 'Try another category filter or add a new material.',
-                          action: user.role.canManageMasterData
-                              ? FilledButton.icon(
-                                  onPressed: _openAddScreen,
-                                  icon: const Icon(Icons.add_rounded),
-                                  label: const Text('Add Raw Material'),
-                                )
-                              : null,
-                        )
-                      else
-                        ResponsiveCardGrid(
-                          columns: cols,
-                          children: items
-                              .map(
-                                (item) => _RawMaterialCard(
-                                  item: item,
-                                  locationName: ctrl.locationName(item.locationId),
-                                  canMove: user.role.canRecordMovement,
-                                  canCount: user.role.canCountStock,
-                                  showLowStockBadge: ctrl.showLowStockBadges,
-                                ),
-                              )
-                              .toList(),
-                        ),
-                    ] else ...[
-                      const SizedBox(height: 14),
-                      if (rmMovements.isEmpty)
-                        const EmptyState(
-                          icon: Icons.swap_vert_rounded,
-                          title: 'No raw material movements yet',
-                          subtitle: 'Record an Inward or Outward entry from any item card.',
-                        )
-                      else
-                        ResponsiveCardGrid(
-                          columns: Responsive.gridColumns(
-                            constraints.maxWidth,
-                            maxColumns: 2,
-                          ),
-                          children: rmMovements.map((mv) {
-                            final isIn = mv.type == MovementType.inward;
-                            return Card(
-                              child: ListTile(
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 6,
-                                ),
-                                leading: Container(
-                                  width: 38,
-                                  height: 38,
-                                  decoration: BoxDecoration(
-                                    color: isIn ? pal.successSoft : pal.dangerSoft,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Icon(
-                                    isIn
-                                        ? Icons.south_west_rounded
-                                        : Icons.north_east_rounded,
-                                    size: 19,
-                                    color: isIn ? pal.success : pal.danger,
-                                  ),
-                                ),
-                                title: Text(
-                                  '${mv.itemName} (${isIn ? '+' : '-'}${SahibFormat.qty(mv.quantity, unit: mv.unit)})',
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: pal.textPrimary,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  '${mv.referenceNo} · ${mv.partyOrTarget} · Batch ${mv.batchNo}\n${ctrl.locationName(mv.locationId)} · ${mv.createdByName} · ${SahibFormat.dateTime(mv.createdAt)}',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: pal.textSecondary,
-                                    height: 1.35,
-                                  ),
-                                ),
-                                isThreeLine: true,
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                    ],
+                    ButtonSegment(
+                      value: true,
+                      icon: const Icon(Icons.swap_vert_rounded, size: 17),
+                      label: Text('In/Out (${rmMovements.length})', maxLines: 1),
+                    ),
                   ],
+                  selected: {_showMovementsTab},
+                  onSelectionChanged: (s) =>
+                      setState(() => _showMovementsTab = s.first),
                 ),
-              ),
-            ],
-          );
-        },
+                if (!_showMovementsTab) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    onChanged: (v) => setState(() => _search = v),
+                    decoration: const InputDecoration(
+                      hintText: 'Search Technical, Solvent, Emulsifier...',
+                      prefixIcon: Icon(Icons.search_rounded, size: 20),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: FilterChip(
+                            label: const Text('All'),
+                            showCheckmark: false,
+                            selected: _selectedCategory == null,
+                            onSelected: (_) =>
+                                setState(() => _selectedCategory = null),
+                          ),
+                        ),
+                        ...RawMaterialCategory.values.map(
+                          (cat) => Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: FilterChip(
+                              label: Text(cat.label),
+                              showCheckmark: false,
+                              selected: _selectedCategory == cat,
+                              onSelected: (_) =>
+                                  setState(() => _selectedCategory = cat),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (items.isEmpty)
+                    EmptyState(
+                      icon: Icons.science_outlined,
+                      title: 'No raw materials found',
+                      subtitle: 'Try another category filter or add a new material.',
+                      action: user.role.canManageMasterData
+                          ? FilledButton.icon(
+                              onPressed: _openAddScreen,
+                              icon: const Icon(Icons.add_rounded),
+                              label: const Text('Add Raw Material'),
+                            )
+                          : null,
+                    )
+                  else
+                    for (int i = 0; i < items.length; i++) ...[
+                      _RawMaterialCard(
+                        item: items[i],
+                        locationName: ctrl.locationName(items[i].locationId),
+                        canMove: user.role.canRecordMovement,
+                        canCount: user.role.canCountStock,
+                        showLowStockBadge: ctrl.showLowStockBadges,
+                      ),
+                      if (i < items.length - 1) const SizedBox(height: 10),
+                    ],
+                ] else ...[
+                  const SizedBox(height: 12),
+                  if (rmMovements.isEmpty)
+                    const EmptyState(
+                      icon: Icons.swap_vert_rounded,
+                      title: 'No raw material movements yet',
+                      subtitle: 'Record an Inward or Outward entry from any item card.',
+                    )
+                  else
+                    for (int i = 0; i < rmMovements.length; i++) ...[
+                      _MovementCard(
+                        mv: rmMovements[i],
+                        locationName: ctrl.locationName(rmMovements[i].locationId),
+                      ),
+                      if (i < rmMovements.length - 1) const SizedBox(height: 10),
+                    ],
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MovementCard extends StatelessWidget {
+  const _MovementCard({required this.mv, required this.locationName});
+
+  final StockMovement mv;
+  final String locationName;
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = context.palette;
+    final isIn = mv.type == MovementType.inward;
+
+    return Card(
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        leading: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: isIn ? pal.successSoft : pal.dangerSoft,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(
+            isIn ? Icons.south_west_rounded : Icons.north_east_rounded,
+            size: 19,
+            color: isIn ? pal.success : pal.danger,
+          ),
+        ),
+        title: Text(
+          '${mv.itemName} (${isIn ? '+' : '-'}${SahibFormat.qty(mv.quantity, unit: mv.unit)})',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: pal.textPrimary,
+          ),
+        ),
+        subtitle: Text(
+          '${mv.referenceNo} · ${mv.partyOrTarget}\n$locationName · ${mv.createdByName} · ${SahibFormat.dateTime(mv.createdAt)}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            color: pal.textSecondary,
+            height: 1.35,
+          ),
+        ),
+        isThreeLine: true,
       ),
     );
   }
@@ -265,7 +260,7 @@ class _RawMaterialCard extends StatelessWidget {
 
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(15),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -298,7 +293,7 @@ class _RawMaterialCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 9),
             Text(
               item.name,
               maxLines: 2,
@@ -310,7 +305,7 @@ class _RawMaterialCard extends StatelessWidget {
                 letterSpacing: -0.2,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               '$locationName · Batch ${item.batchNo}',
               maxLines: 1,
@@ -320,7 +315,7 @@ class _RawMaterialCard extends StatelessWidget {
                 color: pal.textSecondary,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 11),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
@@ -342,9 +337,10 @@ class _RawMaterialCard extends StatelessWidget {
                             color: pal.textMuted,
                           ),
                         ),
-                        const SizedBox(height: 1),
                         Text(
                           SahibFormat.qty(item.systemStock, unit: item.unit),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
@@ -355,6 +351,7 @@ class _RawMaterialCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
@@ -378,7 +375,7 @@ class _RawMaterialCard extends StatelessWidget {
               ),
             ),
             if (canMove || canCount) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 11),
               Row(
                 children: [
                   if (canMove) ...[
@@ -392,6 +389,8 @@ class _RawMaterialCard extends StatelessWidget {
                           showModalBottomSheet<void>(
                             context: context,
                             isScrollControlled: true,
+                            useSafeArea: true,
+                            showDragHandle: true,
                             builder: (_) => MovementEntrySheet(
                               module: StockModule.rawMaterial,
                               itemName: item.name,
@@ -420,7 +419,11 @@ class _RawMaterialCard extends StatelessWidget {
                           );
                         },
                         icon: const Icon(Icons.swap_vert_rounded, size: 17),
-                        label: const Text('In / Out'),
+                        label: const Text(
+                          'In / Out',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -436,11 +439,17 @@ class _RawMaterialCard extends StatelessWidget {
                           showModalBottomSheet<void>(
                             context: context,
                             isScrollControlled: true,
+                            useSafeArea: true,
+                            showDragHandle: true,
                             builder: (_) => RawMaterialCalcSheet(item: item),
                           );
                         },
                         icon: const Icon(Icons.calculate_outlined, size: 17),
-                        label: const Text('Count'),
+                        label: const Text(
+                          'Count',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                 ],

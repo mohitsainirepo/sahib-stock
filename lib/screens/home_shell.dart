@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/sahib_theme.dart';
-import '../core/utils/responsive.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/update_dialog.dart';
 import 'approvals_screen.dart';
@@ -38,13 +37,13 @@ class _HomeShellState extends State<HomeShell> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_initializedTab) {
-      _index = SahibScope.of(context).defaultTabIndex;
+      _index = SahibScope.of(context).defaultTabIndex.clamp(0, 4);
       _initializedTab = true;
     }
   }
 
   void _navigateTo(int tabIndex) {
-    setState(() => _index = tabIndex);
+    setState(() => _index = tabIndex.clamp(0, 4));
   }
 
   @override
@@ -53,9 +52,6 @@ class _HomeShellState extends State<HomeShell> {
     final user = ctrl.currentUser!;
     final pal = context.palette;
     final pendingCount = ctrl.pendingApprovalCount;
-    final width = MediaQuery.sizeOf(context).width;
-    final useRail = width >= Responsive.mediumBreakpoint;
-    final extendRail = width >= Responsive.expandedBreakpoint;
 
     final titles = [
       'Sahib Stock',
@@ -63,7 +59,6 @@ class _HomeShellState extends State<HomeShell> {
       'Bulk Stock',
       'Approvals',
       'Audit Trail',
-      'Profile & Settings',
     ];
 
     final pages = [
@@ -72,17 +67,23 @@ class _HomeShellState extends State<HomeShell> {
       const BulkScreen(),
       const ApprovalsScreen(),
       const AuditLogScreen(),
-      const SettingsProfileScreen(embedded: true),
     ];
 
-    Widget buildAppBar() {
-      return AppBar(
+    return Scaffold(
+      appBar: AppBar(
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text(titles[_index]),
+            Text(
+              titles[_index],
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             Text(
               '${user.name} · ${user.role.label}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w500,
@@ -102,18 +103,19 @@ class _HomeShellState extends State<HomeShell> {
               pal.isDark ? ThemeMode.light : ThemeMode.dark,
             ),
           ),
-          if (!useRail)
-            Padding(
-              padding: const EdgeInsets.only(right: 10),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => const SettingsProfileScreen(),
-                  ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12, left: 2),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const SettingsProfileScreen(),
                 ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(2),
                 child: CircleAvatar(
-                  radius: 16,
+                  radius: 17,
                   backgroundColor: pal.primarySoft,
                   child: Text(
                     user.initials,
@@ -125,143 +127,12 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                 ),
               ),
-            )
-          else
-            const SizedBox(width: 8),
+            ),
+          ),
         ],
-      );
-    }
-
-    final navItems = [
-      (
-        icon: Icons.grid_view_outlined,
-        selectedIcon: Icons.grid_view_rounded,
-        label: 'Home',
-        badge: 0,
-      ),
-      (
-        icon: Icons.science_outlined,
-        selectedIcon: Icons.science_rounded,
-        label: 'Raw Mat.',
-        badge: 0,
-      ),
-      (
-        icon: Icons.propane_tank_outlined,
-        selectedIcon: Icons.propane_tank_rounded,
-        label: 'Bulk',
-        badge: 0,
-      ),
-      (
-        icon: Icons.fact_check_outlined,
-        selectedIcon: Icons.fact_check_rounded,
-        label: 'Approvals',
-        badge: pendingCount,
-      ),
-      (
-        icon: Icons.history_outlined,
-        selectedIcon: Icons.history_rounded,
-        label: 'Audit',
-        badge: 0,
-      ),
-    ];
-
-    if (useRail) {
-      return Scaffold(
-        body: Row(
-          children: [
-            NavigationRail(
-              selectedIndex: _index,
-              extended: extendRail,
-              minWidth: 74,
-              minExtendedWidth: 214,
-              onDestinationSelected: _navigateTo,
-              leading: Padding(
-                padding: EdgeInsets.symmetric(
-                  vertical: 16,
-                  horizontal: extendRail ? 12 : 0,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: pal.primarySoft,
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                      child: Icon(
-                        Icons.science_rounded,
-                        size: 20,
-                        color: pal.primary,
-                      ),
-                    ),
-                    if (extendRail) ...[
-                      const SizedBox(width: 10),
-                      Text(
-                        'Sahib Stock',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: pal.textPrimary,
-                          letterSpacing: -0.3,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              destinations: [
-                ...navItems.map(
-                  (item) => NavigationRailDestination(
-                    icon: Badge(
-                      isLabelVisible: item.badge > 0,
-                      label: Text('${item.badge}'),
-                      backgroundColor: pal.warning,
-                      child: Icon(item.icon),
-                    ),
-                    selectedIcon: Badge(
-                      isLabelVisible: item.badge > 0,
-                      label: Text('${item.badge}'),
-                      backgroundColor: pal.warning,
-                      child: Icon(item.selectedIcon),
-                    ),
-                    label: Text(item.label),
-                  ),
-                ),
-                const NavigationRailDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  selectedIcon: Icon(Icons.settings_rounded),
-                  label: Text('Settings'),
-                ),
-              ],
-            ),
-            VerticalDivider(width: 1, color: pal.border),
-            Expanded(
-              child: Scaffold(
-                appBar: PreferredSize(
-                  preferredSize: const Size.fromHeight(kToolbarHeight),
-                  child: buildAppBar(),
-                ),
-                body: IndexedStack(
-                  index: _index,
-                  children: pages,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // Compact phones: bottom navigation + avatar opening Settings & Profile
-    final phoneIndex = _index >= 5 ? 0 : _index;
-    return Scaffold(
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(kToolbarHeight),
-        child: buildAppBar(),
       ),
       body: IndexedStack(
-        index: phoneIndex,
+        index: _index,
         children: pages,
       ),
       bottomNavigationBar: Container(
@@ -269,28 +140,49 @@ class _HomeShellState extends State<HomeShell> {
           color: pal.surface,
           border: Border(top: BorderSide(color: pal.border)),
         ),
-        child: NavigationBar(
-          selectedIndex: phoneIndex,
-          onDestinationSelected: _navigateTo,
-          destinations: navItems
-              .map(
-                (item) => NavigationDestination(
-                  icon: Badge(
-                    isLabelVisible: item.badge > 0,
-                    label: Text('${item.badge}'),
-                    backgroundColor: pal.warning,
-                    child: Icon(item.icon),
-                  ),
-                  selectedIcon: Badge(
-                    isLabelVisible: item.badge > 0,
-                    label: Text('${item.badge}'),
-                    backgroundColor: pal.warning,
-                    child: Icon(item.selectedIcon),
-                  ),
-                  label: item.label,
+        child: SafeArea(
+          top: false,
+          child: NavigationBar(
+            selectedIndex: _index,
+            onDestinationSelected: _navigateTo,
+            destinations: [
+              const NavigationDestination(
+                icon: Icon(Icons.grid_view_outlined),
+                selectedIcon: Icon(Icons.grid_view_rounded),
+                label: 'Home',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.science_outlined),
+                selectedIcon: Icon(Icons.science_rounded),
+                label: 'Raw Mat.',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.propane_tank_outlined),
+                selectedIcon: Icon(Icons.propane_tank_rounded),
+                label: 'Bulk',
+              ),
+              NavigationDestination(
+                icon: Badge(
+                  isLabelVisible: pendingCount > 0,
+                  label: Text('$pendingCount'),
+                  backgroundColor: pal.warning,
+                  child: const Icon(Icons.fact_check_outlined),
                 ),
-              )
-              .toList(),
+                selectedIcon: Badge(
+                  isLabelVisible: pendingCount > 0,
+                  label: Text('$pendingCount'),
+                  backgroundColor: pal.warning,
+                  child: const Icon(Icons.fact_check_rounded),
+                ),
+                label: 'Approvals',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.history_outlined),
+                selectedIcon: Icon(Icons.history_rounded),
+                label: 'Audit',
+              ),
+            ],
+          ),
         ),
       ),
     );

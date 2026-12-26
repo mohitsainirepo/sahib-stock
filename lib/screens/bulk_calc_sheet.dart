@@ -228,15 +228,15 @@ class _BulkCalcSheetState extends State<BulkCalcSheet> {
         ? '${SahibFormat.qty(StockCalculator.litersToKg(liters: physical, densityKgPerL: _density), unit: 'kg')} eq.'
         : '${SahibFormat.qty(StockCalculator.kgToLiters(kg: physical, densityKgPerL: _density), unit: 'L')} eq.';
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 18,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 4,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        ),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -400,6 +400,7 @@ class _BulkCalcSheetState extends State<BulkCalcSheet> {
                   ),
               ] else if (_calcMode == 1) ...[
                 SegmentedButton<bool>(
+                  showSelectedIcon: false,
                   segments: const [
                     ButtonSegment(value: true, label: Text('Litres → kg')),
                     ButtonSegment(value: false, label: Text('kg → Litres')),

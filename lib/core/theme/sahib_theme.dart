@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 enum AccentPreset {
@@ -35,10 +36,12 @@ class SahibPalette extends ThemeExtension<SahibPalette> {
     required this.textMuted,
     required this.primary,
     required this.primarySoft,
+    required this.onPrimary,
     required this.rawMaterial,
     required this.rawMaterialSoft,
     required this.bulk,
     required this.bulkSoft,
+    required this.onBulk,
     required this.success,
     required this.successSoft,
     required this.warning,
@@ -57,10 +60,12 @@ class SahibPalette extends ThemeExtension<SahibPalette> {
   final Color textMuted;
   final Color primary;
   final Color primarySoft;
+  final Color onPrimary;
   final Color rawMaterial;
   final Color rawMaterialSoft;
   final Color bulk;
   final Color bulkSoft;
+  final Color onBulk;
   final Color success;
   final Color successSoft;
   final Color warning;
@@ -72,19 +77,21 @@ class SahibPalette extends ThemeExtension<SahibPalette> {
     final p = accent.lightPrimary;
     return SahibPalette(
       isDark: false,
-      background: const Color(0xFFF5F7FB),
+      background: const Color(0xFFF4F6FA),
       surface: const Color(0xFFFFFFFF),
-      surfaceSubtle: const Color(0xFFEFF3F8),
-      border: const Color(0xFFE2E8F0),
+      surfaceSubtle: const Color(0xFFEEF2F7),
+      border: const Color(0xFFDDE5EF),
       textPrimary: const Color(0xFF0F172A),
       textSecondary: const Color(0xFF475569),
       textMuted: const Color(0xFF64748B),
       primary: p,
-      primarySoft: p.withValues(alpha: 0.10),
+      primarySoft: p.withValues(alpha: 0.11),
+      onPrimary: Colors.white,
       rawMaterial: p,
-      rawMaterialSoft: p.withValues(alpha: 0.10),
+      rawMaterialSoft: p.withValues(alpha: 0.11),
       bulk: const Color(0xFF0F766E),
-      bulkSoft: const Color(0xFFE6F4F1),
+      bulkSoft: const Color(0xFFE3F4F1),
+      onBulk: Colors.white,
       success: const Color(0xFF15803D),
       successSoft: const Color(0xFFDCFCE7),
       warning: const Color(0xFFB45309),
@@ -101,16 +108,18 @@ class SahibPalette extends ThemeExtension<SahibPalette> {
       background: const Color(0xFF0B1120),
       surface: const Color(0xFF131C2E),
       surfaceSubtle: const Color(0xFF1B2740),
-      border: const Color(0xFF263552),
+      border: const Color(0xFF283856),
       textPrimary: const Color(0xFFF1F5F9),
-      textSecondary: const Color(0xFFB6C4DA),
-      textMuted: const Color(0xFF8CA0BF),
+      textSecondary: const Color(0xFFBCC9DC),
+      textMuted: const Color(0xFF93A6C4),
       primary: p,
-      primarySoft: p.withValues(alpha: 0.18),
+      primarySoft: p.withValues(alpha: 0.20),
+      onPrimary: const Color(0xFF061326),
       rawMaterial: p,
-      rawMaterialSoft: p.withValues(alpha: 0.18),
+      rawMaterialSoft: p.withValues(alpha: 0.20),
       bulk: const Color(0xFF2DD4BF),
       bulkSoft: const Color(0xFF0F3532),
+      onBulk: const Color(0xFF042220),
       success: const Color(0xFF4ADE80),
       successSoft: const Color(0xFF113524),
       warning: const Color(0xFFFBBF24),
@@ -132,10 +141,12 @@ class SahibPalette extends ThemeExtension<SahibPalette> {
     Color? textMuted,
     Color? primary,
     Color? primarySoft,
+    Color? onPrimary,
     Color? rawMaterial,
     Color? rawMaterialSoft,
     Color? bulk,
     Color? bulkSoft,
+    Color? onBulk,
     Color? success,
     Color? successSoft,
     Color? warning,
@@ -154,10 +165,12 @@ class SahibPalette extends ThemeExtension<SahibPalette> {
       textMuted: textMuted ?? this.textMuted,
       primary: primary ?? this.primary,
       primarySoft: primarySoft ?? this.primarySoft,
+      onPrimary: onPrimary ?? this.onPrimary,
       rawMaterial: rawMaterial ?? this.rawMaterial,
       rawMaterialSoft: rawMaterialSoft ?? this.rawMaterialSoft,
       bulk: bulk ?? this.bulk,
       bulkSoft: bulkSoft ?? this.bulkSoft,
+      onBulk: onBulk ?? this.onBulk,
       success: success ?? this.success,
       successSoft: successSoft ?? this.successSoft,
       warning: warning ?? this.warning,
@@ -181,10 +194,12 @@ class SahibPalette extends ThemeExtension<SahibPalette> {
       textMuted: Color.lerp(textMuted, other.textMuted, t)!,
       primary: Color.lerp(primary, other.primary, t)!,
       primarySoft: Color.lerp(primarySoft, other.primarySoft, t)!,
+      onPrimary: Color.lerp(onPrimary, other.onPrimary, t)!,
       rawMaterial: Color.lerp(rawMaterial, other.rawMaterial, t)!,
       rawMaterialSoft: Color.lerp(rawMaterialSoft, other.rawMaterialSoft, t)!,
       bulk: Color.lerp(bulk, other.bulk, t)!,
       bulkSoft: Color.lerp(bulkSoft, other.bulkSoft, t)!,
+      onBulk: Color.lerp(onBulk, other.onBulk, t)!,
       success: Color.lerp(success, other.success, t)!,
       successSoft: Color.lerp(successSoft, other.successSoft, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
@@ -214,16 +229,23 @@ class SahibTheme {
 
   static ThemeData _build(SahibPalette pal, Brightness brightness) {
     final isDark = brightness == Brightness.dark;
-    final onPrimary = isDark ? const Color(0xFF071326) : Colors.white;
+    final overlayStyle = SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: pal.surface,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
+    );
 
     final colorScheme = ColorScheme(
       brightness: brightness,
       primary: pal.primary,
-      onPrimary: onPrimary,
+      onPrimary: pal.onPrimary,
       primaryContainer: pal.primarySoft,
       onPrimaryContainer: pal.primary,
       secondary: pal.bulk,
-      onSecondary: isDark ? const Color(0xFF042220) : Colors.white,
+      onSecondary: pal.onBulk,
       secondaryContainer: pal.bulkSoft,
       onSecondaryContainer: pal.bulk,
       error: pal.danger,
@@ -292,9 +314,11 @@ class SahibTheme {
         backgroundColor: pal.surface,
         foregroundColor: pal.textPrimary,
         surfaceTintColor: Colors.transparent,
+        systemOverlayStyle: overlayStyle,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        titleSpacing: 16,
         titleTextStyle: TextStyle(
           fontSize: 18,
           fontWeight: FontWeight.w800,
@@ -335,6 +359,7 @@ class SahibTheme {
         backgroundColor: pal.surface,
         surfaceTintColor: Colors.transparent,
         modalBackgroundColor: pal.surface,
+        dragHandleColor: pal.border,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
@@ -343,7 +368,7 @@ class SahibTheme {
         filled: true,
         fillColor: pal.surfaceSubtle,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         hintStyle: TextStyle(color: pal.textMuted, fontSize: 13.5),
         labelStyle: TextStyle(color: pal.textSecondary, fontSize: 13.5),
         floatingLabelStyle:
@@ -366,17 +391,21 @@ class SahibTheme {
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: pal.danger),
         ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: pal.danger, width: 1.6),
+        ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: pal.primary,
-          foregroundColor: onPrimary,
+          foregroundColor: pal.onPrimary,
           minimumSize: const Size(0, 46),
           elevation: 0,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
-          textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -397,9 +426,14 @@ class SahibTheme {
         ),
       ),
       chipTheme: ChipThemeData(
+        color: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return pal.primarySoft;
+          return pal.surface;
+        }),
         backgroundColor: pal.surface,
         selectedColor: pal.primarySoft,
         side: BorderSide(color: pal.border),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         labelStyle: TextStyle(
           fontSize: 12.5,
           fontWeight: FontWeight.w600,
@@ -410,6 +444,7 @@ class SahibTheme {
           fontWeight: FontWeight.w700,
           color: pal.primary,
         ),
+        iconTheme: IconThemeData(color: pal.textSecondary, size: 16),
         checkmarkColor: pal.primary,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
@@ -424,8 +459,11 @@ class SahibTheme {
             return pal.textSecondary;
           }),
           side: WidgetStatePropertyAll(BorderSide(color: pal.border)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          ),
           textStyle: const WidgetStatePropertyAll(
-            TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
           ),
         ),
       ),
@@ -434,11 +472,11 @@ class SahibTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         indicatorColor: pal.primarySoft,
-        height: 68,
+        height: 64,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final isSelected = states.contains(WidgetState.selected);
           return TextStyle(
-            fontSize: 11.5,
+            fontSize: 11,
             fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
             color: isSelected ? pal.primary : pal.textSecondary,
           );
@@ -451,30 +489,18 @@ class SahibTheme {
           );
         }),
       ),
-      navigationRailTheme: NavigationRailThemeData(
-        backgroundColor: pal.surface,
-        indicatorColor: pal.primarySoft,
-        selectedIconTheme: IconThemeData(color: pal.primary),
-        unselectedIconTheme: IconThemeData(color: pal.textSecondary),
-        selectedLabelTextStyle: TextStyle(
-          color: pal.primary,
-          fontWeight: FontWeight.w700,
-          fontSize: 12.5,
-        ),
-        unselectedLabelTextStyle: TextStyle(
-          color: pal.textSecondary,
-          fontWeight: FontWeight.w500,
-          fontSize: 12.5,
-        ),
-      ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return onPrimary;
+          if (states.contains(WidgetState.selected)) return pal.onPrimary;
           return pal.textMuted;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) return pal.primary;
           return pal.surfaceSubtle;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) return pal.primary;
+          return pal.border;
         }),
       ),
       listTileTheme: ListTileThemeData(
@@ -493,7 +519,7 @@ class SahibTheme {
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         elevation: 2,
         backgroundColor: pal.primary,
-        foregroundColor: onPrimary,
+        foregroundColor: pal.onPrimary,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     );
