@@ -3,12 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/sahib_theme.dart';
 import '../core/utils/formatters.dart';
 import '../core/utils/responsive.dart';
+import '../models/app_models.dart';
 import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 
 class AddBulkItemScreen extends StatefulWidget {
-  const AddBulkItemScreen({super.key});
+  const AddBulkItemScreen({super.key, this.existingItem});
+
+  final BulkItem? existingItem;
 
   @override
   State<AddBulkItemScreen> createState() => _AddBulkItemScreenState();
@@ -35,13 +38,34 @@ class _AddBulkItemScreenState extends State<AddBulkItemScreen> {
 
   static const _units = ['L', 'kg', 'MT'];
 
+  bool get _isEditing => widget.existingItem != null;
+
+  static String _fmtNum(double v) =>
+      v % 1 == 0 ? v.toInt().toString() : v.toString();
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_initialized) {
+      final existing = widget.existingItem;
       final ctrl = SahibScope.of(context);
       final locs = ctrl.accessibleLocations;
-      if (locs.isNotEmpty) {
+      if (existing != null) {
+        _codeCtrl.text = existing.code;
+        _nameCtrl.text = existing.name;
+        _bayCtrl.text = existing.tankOrBayCode;
+        _containerType = existing.containerType;
+        _locationId = existing.locationId;
+        _unit = _units.contains(existing.unit) ? existing.unit : 'L';
+        _capCtrl.text = _fmtNum(existing.capacity);
+        _densityCtrl.text = existing.densityKgPerL.toStringAsFixed(2);
+        _lPerCmCtrl.text = _fmtNum(existing.litersPerCm);
+        _containerSizeCtrl.text = _fmtNum(existing.defaultContainerSize);
+        _openingCtrl.text = _fmtNum(existing.systemStock);
+        _minCtrl.text = _fmtNum(existing.minStock);
+        _batchCtrl.text = existing.batchNo;
+        _expiryDate = existing.expiryDate;
+      } else if (locs.isNotEmpty) {
         _locationId = ctrl.selectedLocationId ?? locs.first.id;
       }
       _initialized = true;
@@ -82,23 +106,43 @@ class _AddBulkItemScreenState extends State<AddBulkItemScreen> {
     if (locId == null) return;
 
     final ctrl = SahibScope.of(context);
-    final err = ctrl.addBulkItem(
-      code: _codeCtrl.text,
-      name: _nameCtrl.text,
-      tankOrBayCode: _bayCtrl.text.trim(),
-      containerType: _containerType,
-      locationId: locId,
-      unit: _unit,
-      capacity: double.tryParse(_capCtrl.text.trim()) ?? 10000,
-      densityKgPerL: double.tryParse(_densityCtrl.text.trim()) ?? 1.0,
-      litersPerCm: double.tryParse(_lPerCmCtrl.text.trim()) ?? 0,
-      defaultContainerSize:
-          double.tryParse(_containerSizeCtrl.text.trim()) ?? 200,
-      minStock: double.tryParse(_minCtrl.text.trim()) ?? 0,
-      openingStock: double.tryParse(_openingCtrl.text.trim()) ?? 0,
-      batchNo: _batchCtrl.text,
-      expiryDate: _expiryDate,
-    );
+    final existing = widget.existingItem;
+    final err = existing != null
+        ? ctrl.updateBulkItem(
+            id: existing.id,
+            code: _codeCtrl.text,
+            name: _nameCtrl.text,
+            tankOrBayCode: _bayCtrl.text.trim(),
+            containerType: _containerType,
+            locationId: locId,
+            unit: _unit,
+            capacity: double.tryParse(_capCtrl.text.trim()) ?? 10000,
+            densityKgPerL: double.tryParse(_densityCtrl.text.trim()) ?? 1.0,
+            litersPerCm: double.tryParse(_lPerCmCtrl.text.trim()) ?? 0,
+            defaultContainerSize:
+                double.tryParse(_containerSizeCtrl.text.trim()) ?? 200,
+            minStock: double.tryParse(_minCtrl.text.trim()) ?? 0,
+            systemStock: double.tryParse(_openingCtrl.text.trim()) ?? 0,
+            batchNo: _batchCtrl.text,
+            expiryDate: _expiryDate,
+          )
+        : ctrl.addBulkItem(
+            code: _codeCtrl.text,
+            name: _nameCtrl.text,
+            tankOrBayCode: _bayCtrl.text.trim(),
+            containerType: _containerType,
+            locationId: locId,
+            unit: _unit,
+            capacity: double.tryParse(_capCtrl.text.trim()) ?? 10000,
+            densityKgPerL: double.tryParse(_densityCtrl.text.trim()) ?? 1.0,
+            litersPerCm: double.tryParse(_lPerCmCtrl.text.trim()) ?? 0,
+            defaultContainerSize:
+                double.tryParse(_containerSizeCtrl.text.trim()) ?? 200,
+            minStock: double.tryParse(_minCtrl.text.trim()) ?? 0,
+            openingStock: double.tryParse(_openingCtrl.text.trim()) ?? 0,
+            batchNo: _batchCtrl.text,
+            expiryDate: _expiryDate,
+          );
 
     final pal = context.palette;
     if (err != null) {
@@ -111,7 +155,11 @@ class _AddBulkItemScreenState extends State<AddBulkItemScreen> {
     Navigator.pop(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Added "${_nameCtrl.text.trim()}" & logged in Audit Trail.'),
+        content: Text(
+          _isEditing
+              ? 'Updated "${_nameCtrl.text.trim()}" & logged in Audit Trail.'
+              : 'Added "${_nameCtrl.text.trim()}" & logged in Audit Trail.',
+        ),
         backgroundColor: pal.success,
       ),
     );
@@ -126,7 +174,7 @@ class _AddBulkItemScreenState extends State<AddBulkItemScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Add Bulk Product'),
+        title: Text(_isEditing ? 'Edit Bulk Product' : 'Add Bulk Product'),
       ),
       body: Form(
         key: _formKey,

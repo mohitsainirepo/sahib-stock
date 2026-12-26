@@ -3,12 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/sahib_theme.dart';
 import '../core/utils/formatters.dart';
 import '../core/utils/responsive.dart';
+import '../models/app_models.dart';
 import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 
 class AddRawMaterialScreen extends StatefulWidget {
-  const AddRawMaterialScreen({super.key});
+  const AddRawMaterialScreen({super.key, this.existingItem});
+
+  final RawMaterialItem? existingItem;
 
   @override
   State<AddRawMaterialScreen> createState() => _AddRawMaterialScreenState();
@@ -33,16 +36,37 @@ class _AddRawMaterialScreenState extends State<AddRawMaterialScreen> {
 
   static const _units = ['kg', 'g', 'L', 'mL', 'MT', 'pcs'];
 
+  bool get _isEditing => widget.existingItem != null;
+
+  static String _fmtNum(double v) =>
+      v % 1 == 0 ? v.toInt().toString() : v.toString();
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_initializedDefaults) {
+      final existing = widget.existingItem;
       final ctrl = SahibScope.of(context);
       final locs = ctrl.accessibleLocations;
-      if (locs.isNotEmpty) {
-        _locationId = ctrl.selectedLocationId ?? locs.first.id;
+      if (existing != null) {
+        _codeCtrl.text = existing.code;
+        _nameCtrl.text = existing.name;
+        _category = existing.category;
+        _locationId = existing.locationId;
+        _unit = _units.contains(existing.unit) ? existing.unit : 'kg';
+        _packCtrl.text = _fmtNum(existing.defaultPackSize);
+        _tareCtrl.text = _fmtNum(existing.defaultTareKg);
+        _openingCtrl.text = _fmtNum(existing.systemStock);
+        _minCtrl.text = _fmtNum(existing.minStock);
+        _supplierCtrl.text = existing.supplier == '-' ? '' : existing.supplier;
+        _batchCtrl.text = existing.batchNo;
+        _expiryDate = existing.expiryDate;
+      } else {
+        if (locs.isNotEmpty) {
+          _locationId = ctrl.selectedLocationId ?? locs.first.id;
+        }
+        _unit = _units.contains(ctrl.defaultRawUnit) ? ctrl.defaultRawUnit : 'kg';
       }
-      _unit = _units.contains(ctrl.defaultRawUnit) ? ctrl.defaultRawUnit : 'kg';
       _initializedDefaults = true;
     }
   }
@@ -79,20 +103,37 @@ class _AddRawMaterialScreenState extends State<AddRawMaterialScreen> {
     if (locId == null) return;
 
     final ctrl = SahibScope.of(context);
-    final err = ctrl.addRawMaterial(
-      code: _codeCtrl.text,
-      name: _nameCtrl.text,
-      category: _category,
-      locationId: locId,
-      unit: _unit,
-      defaultPackSize: double.tryParse(_packCtrl.text.trim()) ?? 50,
-      defaultTareKg: double.tryParse(_tareCtrl.text.trim()) ?? 0,
-      minStock: double.tryParse(_minCtrl.text.trim()) ?? 0,
-      openingStock: double.tryParse(_openingCtrl.text.trim()) ?? 0,
-      supplier: _supplierCtrl.text,
-      batchNo: _batchCtrl.text,
-      expiryDate: _expiryDate,
-    );
+    final existing = widget.existingItem;
+    final err = existing != null
+        ? ctrl.updateRawMaterial(
+            id: existing.id,
+            code: _codeCtrl.text,
+            name: _nameCtrl.text,
+            category: _category,
+            locationId: locId,
+            unit: _unit,
+            defaultPackSize: double.tryParse(_packCtrl.text.trim()) ?? 50,
+            defaultTareKg: double.tryParse(_tareCtrl.text.trim()) ?? 0,
+            minStock: double.tryParse(_minCtrl.text.trim()) ?? 0,
+            systemStock: double.tryParse(_openingCtrl.text.trim()) ?? 0,
+            supplier: _supplierCtrl.text,
+            batchNo: _batchCtrl.text,
+            expiryDate: _expiryDate,
+          )
+        : ctrl.addRawMaterial(
+            code: _codeCtrl.text,
+            name: _nameCtrl.text,
+            category: _category,
+            locationId: locId,
+            unit: _unit,
+            defaultPackSize: double.tryParse(_packCtrl.text.trim()) ?? 50,
+            defaultTareKg: double.tryParse(_tareCtrl.text.trim()) ?? 0,
+            minStock: double.tryParse(_minCtrl.text.trim()) ?? 0,
+            openingStock: double.tryParse(_openingCtrl.text.trim()) ?? 0,
+            supplier: _supplierCtrl.text,
+            batchNo: _batchCtrl.text,
+            expiryDate: _expiryDate,
+          );
 
     final pal = context.palette;
     if (err != null) {
@@ -105,7 +146,11 @@ class _AddRawMaterialScreenState extends State<AddRawMaterialScreen> {
     Navigator.pop(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Added "${_nameCtrl.text.trim()}" & logged in Audit Trail.'),
+        content: Text(
+          _isEditing
+              ? 'Updated "${_nameCtrl.text.trim()}" & logged in Audit Trail.'
+              : 'Added "${_nameCtrl.text.trim()}" & logged in Audit Trail.',
+        ),
         backgroundColor: pal.success,
       ),
     );
@@ -119,7 +164,7 @@ class _AddRawMaterialScreenState extends State<AddRawMaterialScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Add Raw Material'),
+        title: Text(_isEditing ? 'Edit Raw Material' : 'Add Raw Material'),
       ),
       body: Form(
         key: _formKey,

@@ -257,9 +257,23 @@ class AppUpdaterService {
     final httpClient = client ?? http.Client();
     final shouldClose = client == null;
     try {
-      final uri = Uri.parse(url);
+      final parsedUri = Uri.parse(url);
+      final uri = parsedUri.host.contains('raw.githubusercontent.com')
+          ? parsedUri.replace(
+              queryParameters: {
+                ...parsedUri.queryParameters,
+                't': DateTime.now().millisecondsSinceEpoch.toString(),
+              },
+            )
+          : parsedUri;
       final response = await httpClient
-          .get(uri, headers: const {'Accept': 'application/json'})
+          .get(
+            uri,
+            headers: const {
+              'Accept': 'application/json',
+              'Cache-Control': 'no-cache',
+            },
+          )
           .timeout(const Duration(seconds: 12));
 
       if (response.statusCode != 200) {

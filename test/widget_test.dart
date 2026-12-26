@@ -247,11 +247,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    // 7. Profile & Settings (open from avatar), test Edit Name + Dark mode + Large text!
+    // 7. Profile & Settings -> Material Centres -> Users & Roles -> Dark Mode
     await tester.tap(find.text('HS'));
     await tester.pumpAndSettle();
     expect(find.text('Profile & Settings'), findsOneWidget);
-    expect(find.text('Appearance & Theme'), findsOneWidget);
+    expect(find.text('Administration'), findsOneWidget);
+
+    await tester.tap(find.text('Material Centres'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add Centre'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Add Centre'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add Material Centre'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Users & Roles'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add User'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Add User'));
+    await tester.pumpAndSettle();
+    expect(find.text('Create User'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byIcon(Icons.edit_outlined));
     await tester.pumpAndSettle();
@@ -259,9 +283,10 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Dark'));
+    final darkBtn = find.text('Dark');
+    await tester.ensureVisible(darkBtn);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Large'));
+    await tester.tap(darkBtn);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

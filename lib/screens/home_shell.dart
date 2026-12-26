@@ -17,20 +17,44 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _index = 0;
   bool _initializedTab = false;
+  DateTime? _lastResumeCheck;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final ctrl = SahibScope.of(context);
-      if (ctrl.autoCheckUpdates) {
-        checkAndShowUpdateDialog(context, silentWhenUpToDate: true);
-      }
+      _silentCheckForUpdates();
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      final now = DateTime.now();
+      if (_lastResumeCheck == null ||
+          now.difference(_lastResumeCheck!) > const Duration(seconds: 30)) {
+        _silentCheckForUpdates();
+      }
+    }
+  }
+
+  void _silentCheckForUpdates() {
+    if (!mounted) return;
+    final ctrl = SahibScope.of(context);
+    if (ctrl.autoCheckUpdates) {
+      _lastResumeCheck = DateTime.now();
+      checkAndShowUpdateDialog(context, silentWhenUpToDate: true);
+    }
   }
 
   @override

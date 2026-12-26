@@ -2,9 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/services/app_updater_service.dart';
 import '../core/theme/sahib_theme.dart';
+import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/update_dialog.dart';
+import 'locations_screen.dart';
+import 'user_management_screen.dart';
 
 class SettingsProfileScreen extends StatefulWidget {
   const SettingsProfileScreen({super.key});
@@ -211,6 +214,77 @@ class _SettingsProfileScreenState extends State<SettingsProfileScreen> {
               ),
             ),
           ),
+          if (user.role.canManageMasterData) ...[
+            const SizedBox(height: 14),
+            FormSectionCard(
+              title: 'Administration',
+              subtitle: 'Manage material centres, staff accounts, and roles',
+              icon: Icons.admin_panel_settings_outlined,
+              children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: pal.primarySoft,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.location_city_outlined,
+                      size: 20,
+                      color: pal.primary,
+                    ),
+                  ),
+                  title: const Text(
+                    'Material Centres',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    '${ctrl.allLocations.length} centres · Add, edit, or delete',
+                    style: TextStyle(fontSize: 12, color: pal.textSecondary),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const LocationsScreen(),
+                    ),
+                  ),
+                ),
+                if (user.role == UserRole.admin) ...[
+                  const Divider(),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: pal.bulkSoft,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        Icons.manage_accounts_outlined,
+                        size: 20,
+                        color: pal.bulk,
+                      ),
+                    ),
+                    title: const Text(
+                      'Users & Roles',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      '${ctrl.allUsers.length} users · Add, update role, or remove',
+                      style: TextStyle(fontSize: 12, color: pal.textSecondary),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const UserManagementScreen(),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
           const SizedBox(height: 14),
 
           // Appearance & Theme Customisation

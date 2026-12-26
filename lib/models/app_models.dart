@@ -29,14 +29,20 @@ class AppUser {
     return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
   }
 
-  AppUser copyWith({String? name}) {
+  AppUser copyWith({
+    String? name,
+    String? email,
+    String? password,
+    UserRole? role,
+    List<String>? assignedLocationIds,
+  }) {
     return AppUser(
       id: id,
       name: name ?? this.name,
-      email: email,
-      password: password,
-      role: role,
-      assignedLocationIds: assignedLocationIds,
+      email: email ?? this.email,
+      password: password ?? this.password,
+      role: role ?? this.role,
+      assignedLocationIds: assignedLocationIds ?? this.assignedLocationIds,
     );
   }
 }
@@ -55,6 +61,21 @@ class StockLocation {
   final String code;
   final String type;
   final String city;
+
+  StockLocation copyWith({
+    String? name,
+    String? code,
+    String? type,
+    String? city,
+  }) {
+    return StockLocation(
+      id: id,
+      name: name ?? this.name,
+      code: code ?? this.code,
+      type: type ?? this.type,
+      city: city ?? this.city,
+    );
+  }
 }
 
 class DipPoint {

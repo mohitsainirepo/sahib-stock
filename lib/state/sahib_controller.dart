@@ -708,6 +708,424 @@ class SahibController extends ChangeNotifier {
     notifyListeners();
     return null;
   }
+
+  String? updateRawMaterial({
+    required String id,
+    required String code,
+    required String name,
+    required RawMaterialCategory category,
+    required String locationId,
+    required String unit,
+    required double defaultPackSize,
+    required double defaultTareKg,
+    required double minStock,
+    required double systemStock,
+    required String supplier,
+    required String batchNo,
+    DateTime? expiryDate,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can edit raw materials.';
+    }
+    final idx = _rawMaterials.indexWhere((e) => e.id == id);
+    if (idx == -1) return 'Raw material not found.';
+
+    final old = _rawMaterials[idx];
+    final updated = RawMaterialItem(
+      id: old.id,
+      code: code.trim().toUpperCase(),
+      name: name.trim(),
+      category: category,
+      locationId: locationId,
+      unit: unit.trim(),
+      defaultPackSize: defaultPackSize,
+      defaultTareKg: defaultTareKg,
+      minStock: minStock,
+      systemStock: systemStock,
+      batchNo: batchNo.trim().isEmpty ? old.batchNo : batchNo.trim(),
+      supplier: supplier.trim().isEmpty ? '-' : supplier.trim(),
+      expiryDate: expiryDate,
+      lastCountedAt: old.lastCountedAt,
+    );
+    _rawMaterials[idx] = updated;
+    _appendAudit(
+      module: StockModule.rawMaterial,
+      locationId: locationId,
+      action: 'RM_ITEM_UPDATED',
+      targetName: updated.name,
+      beforeValue:
+          '${old.name} (${SahibFormat.qty(old.systemStock, unit: old.unit)})',
+      afterValue:
+          '${updated.name} (${SahibFormat.qty(updated.systemStock, unit: updated.unit)})',
+      reason: 'Updated raw material details',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? deleteRawMaterial(RawMaterialItem item) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can delete raw materials.';
+    }
+    final idx = _rawMaterials.indexWhere((e) => e.id == item.id);
+    if (idx == -1) return 'Raw material not found.';
+
+    _rawMaterials.removeAt(idx);
+    _appendAudit(
+      module: StockModule.rawMaterial,
+      locationId: item.locationId,
+      action: 'RM_ITEM_DELETED',
+      targetName: item.name,
+      beforeValue:
+          '${item.code} · ${SahibFormat.qty(item.systemStock, unit: item.unit)}',
+      afterValue: 'Deleted',
+      reason: 'Removed raw material from catalog',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? updateBulkItem({
+    required String id,
+    required String code,
+    required String name,
+    required String tankOrBayCode,
+    required BulkContainerType containerType,
+    required String locationId,
+    required String unit,
+    required double capacity,
+    required double densityKgPerL,
+    required double litersPerCm,
+    required double defaultContainerSize,
+    required double minStock,
+    required double systemStock,
+    required String batchNo,
+    DateTime? expiryDate,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can edit bulk items.';
+    }
+    final idx = _bulkItems.indexWhere((e) => e.id == id);
+    if (idx == -1) return 'Bulk item not found.';
+
+    final old = _bulkItems[idx];
+    final updated = BulkItem(
+      id: old.id,
+      code: code.trim().toUpperCase(),
+      name: name.trim(),
+      tankOrBayCode: tankOrBayCode.trim().toUpperCase(),
+      containerType: containerType,
+      locationId: locationId,
+      unit: unit.trim(),
+      capacity: capacity,
+      densityKgPerL: densityKgPerL,
+      litersPerCm: litersPerCm,
+      dipChart: old.dipChart,
+      defaultContainerSize: defaultContainerSize,
+      minStock: minStock,
+      systemStock: systemStock,
+      batchNo: batchNo.trim().isEmpty ? old.batchNo : batchNo.trim(),
+      expiryDate: expiryDate,
+      lastCountedAt: old.lastCountedAt,
+    );
+    _bulkItems[idx] = updated;
+    _appendAudit(
+      module: StockModule.bulk,
+      locationId: locationId,
+      action: 'BULK_ITEM_UPDATED',
+      targetName: updated.name,
+      beforeValue:
+          '${old.tankOrBayCode} (${SahibFormat.qty(old.systemStock, unit: old.unit)})',
+      afterValue:
+          '${updated.tankOrBayCode} (${SahibFormat.qty(updated.systemStock, unit: updated.unit)})',
+      reason: 'Updated bulk product details',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? deleteBulkItem(BulkItem item) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can delete bulk items.';
+    }
+    final idx = _bulkItems.indexWhere((e) => e.id == item.id);
+    if (idx == -1) return 'Bulk item not found.';
+
+    _bulkItems.removeAt(idx);
+    _appendAudit(
+      module: StockModule.bulk,
+      locationId: item.locationId,
+      action: 'BULK_ITEM_DELETED',
+      targetName: item.name,
+      beforeValue:
+          '${item.tankOrBayCode} · ${SahibFormat.qty(item.systemStock, unit: item.unit)}',
+      afterValue: 'Deleted',
+      reason: 'Removed bulk item from catalog',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  // ---- Material Centres / Locations CRUD ----
+
+  List<StockLocation> get allLocations => List.unmodifiable(_locations);
+
+  int rawMaterialCountInLocation(String locationId) =>
+      _rawMaterials.where((e) => e.locationId == locationId).length;
+
+  int bulkCountInLocation(String locationId) =>
+      _bulkItems.where((e) => e.locationId == locationId).length;
+
+  String? addLocation({
+    required String name,
+    required String code,
+    required String type,
+    required String city,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can add material centres.';
+    }
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) return 'Centre name is required.';
+
+    final loc = StockLocation(
+      id: _nextId('loc'),
+      name: trimmedName,
+      code: code.trim().toUpperCase().isEmpty
+          ? 'CTR-$_idCounter'
+          : code.trim().toUpperCase(),
+      type: type.trim().isEmpty ? 'Warehouse / Godown' : type.trim(),
+      city: city.trim().isEmpty ? '-' : city.trim(),
+    );
+    _locations.add(loc);
+    _appendAudit(
+      module: StockModule.system,
+      locationId: loc.id,
+      action: 'CENTRE_CREATED',
+      targetName: loc.name,
+      beforeValue: '-',
+      afterValue: '${loc.code} · ${loc.city}',
+      reason: 'Added new material centre',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? updateLocation({
+    required String id,
+    required String name,
+    required String code,
+    required String type,
+    required String city,
+  }) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can edit material centres.';
+    }
+    final idx = _locations.indexWhere((l) => l.id == id);
+    if (idx == -1) return 'Material centre not found.';
+
+    final old = _locations[idx];
+    final updated = old.copyWith(
+      name: name.trim(),
+      code: code.trim().toUpperCase(),
+      type: type.trim().isEmpty ? old.type : type.trim(),
+      city: city.trim().isEmpty ? '-' : city.trim(),
+    );
+    _locations[idx] = updated;
+    _appendAudit(
+      module: StockModule.system,
+      locationId: updated.id,
+      action: 'CENTRE_UPDATED',
+      targetName: updated.name,
+      beforeValue: '${old.name} (${old.code})',
+      afterValue: '${updated.name} (${updated.code})',
+      reason: 'Updated material centre details',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? deleteLocation(StockLocation loc) {
+    final user = _currentUser;
+    if (user == null || !user.role.canManageMasterData) {
+      return 'Only Admin or Manager can delete material centres.';
+    }
+    final rmCount = rawMaterialCountInLocation(loc.id);
+    final bkCount = bulkCountInLocation(loc.id);
+    if (rmCount > 0 || bkCount > 0) {
+      return 'Cannot delete "${loc.name}" while it has $rmCount raw material and $bkCount bulk items. Move or delete them first.';
+    }
+    if (_locations.length <= 1) {
+      return 'At least one material centre is required.';
+    }
+    _locations.removeWhere((l) => l.id == loc.id);
+    if (_selectedLocationId == loc.id) {
+      _selectedLocationId = null;
+    }
+    // Remove deleted centre from user assignments
+    _users = _users
+        .map(
+          (u) => u.copyWith(
+            assignedLocationIds:
+                u.assignedLocationIds.where((id) => id != loc.id).toList(),
+          ),
+        )
+        .toList();
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'CENTRE_DELETED',
+      targetName: loc.name,
+      beforeValue: '${loc.code} · ${loc.city}',
+      afterValue: 'Deleted',
+      reason: 'Removed material centre',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  // ---- Admin User Management & Roles CRUD ----
+
+  List<AppUser> get allUsers => List.unmodifiable(_users);
+
+  String? addUser({
+    required String name,
+    required String email,
+    required String password,
+    required UserRole role,
+    required List<String> assignedLocationIds,
+  }) {
+    final current = _currentUser;
+    if (current == null || current.role != UserRole.admin) {
+      return 'Only Admin can add users.';
+    }
+    final normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail.isEmpty || !normalizedEmail.contains('@')) {
+      return 'Enter a valid email address.';
+    }
+    if (_users.any((u) => u.email.toLowerCase() == normalizedEmail)) {
+      return 'A user with this email already exists.';
+    }
+    if (password.length < 6) {
+      return 'Password must be at least 6 characters.';
+    }
+    final locations = assignedLocationIds.isEmpty
+        ? _locations.map((l) => l.id).toList()
+        : List<String>.from(assignedLocationIds);
+
+    final newUser = AppUser(
+      id: _nextId('u'),
+      name: name.trim(),
+      email: normalizedEmail,
+      password: password,
+      role: role,
+      assignedLocationIds: locations,
+    );
+    _users.add(newUser);
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'USER_CREATED',
+      targetName: '${newUser.name} (${newUser.email})',
+      beforeValue: '-',
+      afterValue: role.label,
+      reason: 'Admin created new user account',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? updateUser({
+    required String id,
+    required String name,
+    required String email,
+    String? newPassword,
+    required UserRole role,
+    required List<String> assignedLocationIds,
+  }) {
+    final current = _currentUser;
+    if (current == null || current.role != UserRole.admin) {
+      return 'Only Admin can update users.';
+    }
+    final idx = _users.indexWhere((u) => u.id == id);
+    if (idx == -1) return 'User not found.';
+
+    final old = _users[idx];
+    final normalizedEmail = email.trim().toLowerCase();
+    if (_users.any(
+      (u) => u.id != id && u.email.toLowerCase() == normalizedEmail,
+    )) {
+      return 'Another user already uses that email.';
+    }
+    if (old.role == UserRole.admin && role != UserRole.admin) {
+      final adminCount = _users.where((u) => u.role == UserRole.admin).length;
+      if (adminCount <= 1) {
+        return 'Cannot demote the last Admin account.';
+      }
+    }
+    final locations = assignedLocationIds.isEmpty
+        ? _locations.map((l) => l.id).toList()
+        : List<String>.from(assignedLocationIds);
+
+    final updated = old.copyWith(
+      name: name.trim(),
+      email: normalizedEmail,
+      password: (newPassword != null && newPassword.trim().length >= 6)
+          ? newPassword.trim()
+          : old.password,
+      role: role,
+      assignedLocationIds: locations,
+    );
+    _users[idx] = updated;
+    if (_currentUser?.id == id) {
+      _currentUser = updated;
+    }
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'USER_UPDATED',
+      targetName: '${updated.name} (${updated.email})',
+      beforeValue: '${old.name} · ${old.role.label}',
+      afterValue: '${updated.name} · ${updated.role.label}',
+      reason: 'Admin updated user account & role',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  String? deleteUser(AppUser target) {
+    final current = _currentUser;
+    if (current == null || current.role != UserRole.admin) {
+      return 'Only Admin can remove users.';
+    }
+    if (target.id == current.id) {
+      return 'You cannot remove the currently signed-in account.';
+    }
+    if (target.role == UserRole.admin) {
+      final adminCount = _users.where((u) => u.role == UserRole.admin).length;
+      if (adminCount <= 1) {
+        return 'Cannot remove the last Admin account.';
+      }
+    }
+    _users.removeWhere((u) => u.id == target.id);
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'USER_REMOVED',
+      targetName: '${target.name} (${target.email})',
+      beforeValue: target.role.label,
+      afterValue: 'Removed',
+      reason: 'Admin removed user account',
+    );
+    notifyListeners();
+    return null;
+  }
 }
 
 class SahibScope extends InheritedNotifier<SahibController> {

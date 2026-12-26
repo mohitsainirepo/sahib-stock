@@ -265,6 +265,45 @@ class _BulkCard extends StatelessWidget {
     final ctrl = SahibScope.of(context);
     final pal = context.palette;
     final fillPct = (item.fillFraction * 100).round();
+    final canManage = ctrl.currentUser?.role.canManageMasterData ?? false;
+
+    void confirmDelete() {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Delete Bulk Product?'),
+          content: Text(
+            'Remove "${item.name}" (${item.tankOrBayCode}) from the catalog? This action will be recorded in the Audit Trail.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: pal.danger,
+                foregroundColor:
+                    pal.isDark ? const Color(0xFF2B0B0E) : Colors.white,
+              ),
+              onPressed: () {
+                final err = ctrl.deleteBulkItem(item);
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      err ?? 'Deleted "${item.name}" & logged in Audit Trail.',
+                    ),
+                    backgroundColor: err != null ? pal.danger : pal.success,
+                  ),
+                );
+              },
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+    }
 
     return Card(
       child: Padding(
@@ -289,19 +328,66 @@ class _BulkCard extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                if (showLowStockBadge && item.isLowStock)
+                if (showLowStockBadge && item.isLowStock) ...[
                   StatusBadge(
                     label: 'Low',
                     backgroundColor: pal.dangerSoft,
                     textColor: pal.danger,
                     icon: Icons.warning_amber_rounded,
-                  )
-                else if (item.dipChart.length >= 2)
+                  ),
+                  const SizedBox(width: 2),
+                ] else if (item.dipChart.length >= 2) ...[
                   StatusBadge(
                     label: 'Dip',
                     backgroundColor: pal.primarySoft,
                     textColor: pal.primary,
                     icon: Icons.straighten_rounded,
+                  ),
+                  const SizedBox(width: 2),
+                ],
+                if (canManage)
+                  PopupMenuButton<String>(
+                    padding: EdgeInsets.zero,
+                    iconSize: 20,
+                    tooltip: 'Options',
+                    onSelected: (action) {
+                      if (action == 'edit') {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                AddBulkItemScreen(existingItem: item),
+                          ),
+                        );
+                      } else if (action == 'delete') {
+                        confirmDelete();
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.edit_outlined),
+                          title: Text('Edit'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            Icons.delete_outline_rounded,
+                            color: pal.danger,
+                          ),
+                          title: Text(
+                            'Delete',
+                            style: TextStyle(color: pal.danger),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
               ],
             ),
