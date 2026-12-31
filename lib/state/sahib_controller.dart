@@ -382,6 +382,17 @@ class SahibController extends ChangeNotifier {
         user.role.canViewAllLocations || user.assignedLocationIds.isEmpty
             ? null
             : user.assignedLocationIds.first;
+    // Clear offline demo seed records so a clean Firestore starts empty.
+    _locations = [];
+    _suppliers = [];
+    _rawMaterials = [];
+    _bulkItems = [];
+    _documents = [];
+    _movements = [];
+    _approvals = [];
+    _auditLogs = [];
+    _users = [user];
+    _numberSeries = Map.of(SeedData.defaultNumberSeries);
     await syncFromCloud();
     await _startLiveListeners(user);
     _appendAudit(
@@ -400,74 +411,56 @@ class SahibController extends ChangeNotifier {
     await FirebaseSyncService.instance.startRealtimeListeners(
       user: user,
       onLocations: (list) {
-        if (list.isNotEmpty) {
-          _locations = list;
-          _lastSyncedAt = DateTime.now();
-          notifyListeners();
-        }
+        _locations = list;
+        _lastSyncedAt = DateTime.now();
+        notifyListeners();
       },
       onSuppliers: (list) {
-        if (list.isNotEmpty) {
-          _suppliers = list;
-          _lastSyncedAt = DateTime.now();
-          notifyListeners();
-        }
+        _suppliers = list;
+        _lastSyncedAt = DateTime.now();
+        notifyListeners();
       },
       onRawMaterials: (list) {
-        if (list.isNotEmpty) {
-          _rawMaterials = list;
-          _lastSyncedAt = DateTime.now();
-          notifyListeners();
-        }
+        _rawMaterials = list;
+        _lastSyncedAt = DateTime.now();
+        notifyListeners();
       },
       onBulkItems: (list) {
-        if (list.isNotEmpty) {
-          _bulkItems = list;
-          _lastSyncedAt = DateTime.now();
-          notifyListeners();
-        }
+        _bulkItems = list;
+        _lastSyncedAt = DateTime.now();
+        notifyListeners();
       },
       onDocuments: (list) {
-        if (list.isNotEmpty) {
-          _documents = list;
-          _lastSyncedAt = DateTime.now();
-          notifyListeners();
-        }
+        _documents = list;
+        _lastSyncedAt = DateTime.now();
+        notifyListeners();
       },
       onMovements: (list) {
-        if (list.isNotEmpty) {
-          _movements = list;
-          _lastSyncedAt = DateTime.now();
-          notifyListeners();
-        }
+        _movements = list;
+        _lastSyncedAt = DateTime.now();
+        notifyListeners();
       },
       onApprovals: (list) {
-        if (list.isNotEmpty) {
-          _approvals = list;
-          _lastSyncedAt = DateTime.now();
-          notifyListeners();
-        }
+        _approvals = list;
+        _lastSyncedAt = DateTime.now();
+        notifyListeners();
       },
       onNumberSeries: (map) {
-        if (map.isNotEmpty) {
-          _numberSeries = Map.of(map);
-          _lastSyncedAt = DateTime.now();
-          notifyListeners();
-        }
+        _numberSeries = map.isNotEmpty
+            ? Map.of(map)
+            : Map.of(SeedData.defaultNumberSeries);
+        _lastSyncedAt = DateTime.now();
+        notifyListeners();
       },
       onAuditLogs: (list) {
-        if (list.isNotEmpty) {
-          _auditLogs = list;
-          _lastSyncedAt = DateTime.now();
-          notifyListeners();
-        }
+        _auditLogs = list;
+        _lastSyncedAt = DateTime.now();
+        notifyListeners();
       },
       onUsers: (list) {
-        if (list.isNotEmpty) {
-          _users = list;
-          _lastSyncedAt = DateTime.now();
-          notifyListeners();
-        }
+        _users = list.isNotEmpty ? list : [user];
+        _lastSyncedAt = DateTime.now();
+        notifyListeners();
       },
     );
   }
@@ -495,18 +488,18 @@ class SahibController extends ChangeNotifier {
     if (snap == null) {
       return FirebaseSyncService.instance.lastError ?? 'Could not sync data.';
     }
-    if (snap.locations.isNotEmpty) _locations = snap.locations;
-    if (snap.suppliers.isNotEmpty) _suppliers = snap.suppliers;
-    if (snap.rawMaterials.isNotEmpty) _rawMaterials = snap.rawMaterials;
-    if (snap.bulkItems.isNotEmpty) _bulkItems = snap.bulkItems;
-    if (snap.documents.isNotEmpty) _documents = snap.documents;
-    if (snap.movements.isNotEmpty) _movements = snap.movements;
-    if (snap.approvals.isNotEmpty) _approvals = snap.approvals;
-    if (snap.numberSeries.isNotEmpty) {
-      _numberSeries = Map.of(snap.numberSeries);
-    }
-    if (snap.auditLogs.isNotEmpty) _auditLogs = snap.auditLogs;
-    if (snap.users.isNotEmpty) _users = snap.users;
+    _locations = snap.locations;
+    _suppliers = snap.suppliers;
+    _rawMaterials = snap.rawMaterials;
+    _bulkItems = snap.bulkItems;
+    _documents = snap.documents;
+    _movements = snap.movements;
+    _approvals = snap.approvals;
+    _numberSeries = snap.numberSeries.isNotEmpty
+        ? Map.of(snap.numberSeries)
+        : Map.of(SeedData.defaultNumberSeries);
+    _auditLogs = snap.auditLogs;
+    _users = snap.users.isNotEmpty ? snap.users : [user];
     _lastSyncedAt = DateTime.now();
     notifyListeners();
     return null;
@@ -529,6 +522,7 @@ class SahibController extends ChangeNotifier {
   }
 
   void signOut() {
+    final wasCloud = _cloudSignedIn;
     final user = _currentUser;
     if (user != null) {
       _appendAudit(
@@ -541,8 +535,20 @@ class SahibController extends ChangeNotifier {
         reason: 'Manual sign-out',
       );
     }
-    if (_cloudSignedIn) {
+    if (wasCloud) {
       FirebaseSyncService.instance.signOut();
+      // Restore offline demo seed data for the Login screen demo chips.
+      _locations = List.of(SeedData.locations);
+      _suppliers = List.of(SeedData.suppliers);
+      _numberSeries = Map.of(SeedData.defaultNumberSeries);
+      _users = List.of(SeedData.users);
+      _rawMaterials = List.of(SeedData.rawMaterials);
+      _bulkItems = List.of(SeedData.bulkItems);
+      _movements = List.of(SeedData.movements);
+      _documents = List.of(SeedData.documents);
+      _approvals = List.of(SeedData.approvals);
+      _auditLogs = List.of(SeedData.auditLogs);
+      _lastSyncedAt = null;
     }
     _cloudSignedIn = false;
     _currentUser = null;

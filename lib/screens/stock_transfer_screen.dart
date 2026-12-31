@@ -178,7 +178,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                       DropdownButtonFormField<String>(
                         initialValue: destinations.any((d) => d.id == _destinationId)
                             ? _destinationId
-                            : destinations.first.id,
+                            : (destinations.isEmpty ? null : destinations.first.id),
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'To Centre (Destination) *',
