@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../core/services/gst_lookup_service.dart';
 import '../core/theme/sahib_theme.dart';
 import '../core/utils/responsive.dart';
 import '../models/app_models.dart';
@@ -16,7 +15,6 @@ class SuppliersScreen extends StatefulWidget {
 
 class _SuppliersScreenState extends State<SuppliersScreen> {
   String _search = '';
-  int _filter = 0; // 0: All, 1: GST Registered, 2: Unregistered
 
   void _confirmDelete(BuildContext context, Supplier sup) {
     final ctrl = SahibScope.of(context);
@@ -27,7 +25,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Supplier?'),
         content: Text(
-          'Remove "${sup.name}"${sup.hasGstin ? ' (${sup.gstin})' : ''} from the supplier master? Historical MRNs will keep their recorded supplier name.',
+          'Remove "${sup.name}" from the supplier master? Historical MRNs will keep their recorded supplier name.',
         ),
         actions: [
           TextButton(
@@ -66,13 +64,11 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
     final q = _search.trim().toLowerCase();
 
     final suppliers = ctrl.allSuppliers.where((s) {
-      if (_filter == 1 && !s.hasGstin) return false;
-      if (_filter == 2 && s.hasGstin) return false;
       if (q.isNotEmpty) {
         return s.name.toLowerCase().contains(q) ||
             s.tradeName.toLowerCase().contains(q) ||
-            s.gstin.toLowerCase().contains(q) ||
             s.city.toLowerCase().contains(q) ||
+            s.contactPerson.toLowerCase().contains(q) ||
             s.phone.toLowerCase().contains(q);
       }
       return true;
@@ -98,37 +94,9 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
           TextField(
             onChanged: (v) => setState(() => _search = v),
             decoration: const InputDecoration(
-              hintText: 'Search supplier, GSTIN, city, or phone...',
+              hintText: 'Search supplier, city, contact, or phone...',
               prefixIcon: Icon(Icons.search_rounded, size: 20),
               isDense: true,
-            ),
-          ),
-          const SizedBox(height: 10),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ChoiceChip(
-                  label: Text('All (${ctrl.allSuppliers.length})'),
-                  showCheckmark: false,
-                  selected: _filter == 0,
-                  onSelected: (_) => setState(() => _filter = 0),
-                ),
-                const SizedBox(width: 6),
-                ChoiceChip(
-                  label: const Text('GST Registered'),
-                  showCheckmark: false,
-                  selected: _filter == 1,
-                  onSelected: (_) => setState(() => _filter = 1),
-                ),
-                const SizedBox(width: 6),
-                ChoiceChip(
-                  label: const Text('Unregistered'),
-                  showCheckmark: false,
-                  selected: _filter == 2,
-                  onSelected: (_) => setState(() => _filter = 2),
-                ),
-              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -136,8 +104,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
             const EmptyState(
               icon: Icons.business_outlined,
               title: 'No suppliers found',
-              subtitle:
-                  'Add a supplier manually or fetch details using their 15-digit GSTIN.',
+              subtitle: 'Tap "Add Supplier" below to add your vendors.',
             )
           else
             for (int i = 0; i < suppliers.length; i++) ...[
@@ -185,32 +152,47 @@ class _SupplierCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                StatusBadge(
-                  label: supplier.hasGstin ? 'GST Registered' : 'Unregistered',
-                  backgroundColor:
-                      supplier.hasGstin ? pal.successSoft : pal.surfaceSubtle,
-                  textColor:
-                      supplier.hasGstin ? pal.success : pal.textSecondary,
-                  icon: supplier.hasGstin
-                      ? Icons.verified_outlined
-                      : Icons.storefront_outlined,
-                ),
-                if (supplier.stateName.isNotEmpty) ...[
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      supplier.stateName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: pal.textMuted,
-                      ),
-                    ),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: pal.primarySoft,
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                ] else
-                  const Spacer(),
+                  child: Icon(
+                    Icons.business_outlined,
+                    size: 18,
+                    color: pal.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        supplier.name,
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          color: pal.textPrimary,
+                        ),
+                      ),
+                      if (supplier.tradeName.isNotEmpty &&
+                          supplier.tradeName != supplier.name) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          supplier.tradeName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: pal.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
                 if (canManage)
                   PopupMenuButton<String>(
                     tooltip: 'Options',
@@ -248,62 +230,7 @@ class _SupplierCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              supplier.name,
-              style: TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w700,
-                color: pal.textPrimary,
-              ),
-            ),
-            if (supplier.tradeName.isNotEmpty &&
-                supplier.tradeName != supplier.name) ...[
-              const SizedBox(height: 2),
-              Text(
-                supplier.tradeName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: pal.textSecondary),
-              ),
-            ],
-            if (supplier.hasGstin) ...[
-              const SizedBox(height: 7),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: pal.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: pal.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'GSTIN: ',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: pal.textMuted,
-                      ),
-                    ),
-                    Flexible(
-                      child: Text(
-                        supplier.gstin,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
-                          color: pal.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Icon(Icons.location_on_outlined,
@@ -357,11 +284,8 @@ class AddSupplierScreen extends StatefulWidget {
 
 class _AddSupplierScreenState extends State<AddSupplierScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _gstinCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
   final _tradeNameCtrl = TextEditingController();
-  final _panCtrl = TextEditingController();
-  final _stateCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
   final _cityCtrl = TextEditingController();
   final _pinCtrl = TextEditingController();
@@ -370,14 +294,6 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
   final _emailCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
 
-  bool _gstMode = true; // true = Fetch by GST, false = Manual Entry
-  bool _fetching = false;
-  bool _gstVerified = false;
-  String _stateCode = '';
-  String? _fetchMessage;
-  bool _fetchError = false;
-  String? _entityType;
-
   bool get _isEditing => widget.existingSupplier != null;
 
   @override
@@ -385,13 +301,8 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
     super.initState();
     final ex = widget.existingSupplier;
     if (ex != null) {
-      _gstMode = ex.hasGstin;
-      _gstinCtrl.text = ex.gstin;
       _nameCtrl.text = ex.name;
       _tradeNameCtrl.text = ex.tradeName;
-      _panCtrl.text = ex.pan;
-      _stateCode = ex.stateCode;
-      _stateCtrl.text = ex.stateName;
       _addressCtrl.text = ex.address;
       _cityCtrl.text = ex.city;
       _pinCtrl.text = ex.pincode;
@@ -399,17 +310,13 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
       _phoneCtrl.text = ex.phone;
       _emailCtrl.text = ex.email;
       _notesCtrl.text = ex.notes;
-      _gstVerified = ex.isGstVerified;
     }
   }
 
   @override
   void dispose() {
-    _gstinCtrl.dispose();
     _nameCtrl.dispose();
     _tradeNameCtrl.dispose();
-    _panCtrl.dispose();
-    _stateCtrl.dispose();
     _addressCtrl.dispose();
     _cityCtrl.dispose();
     _pinCtrl.dispose();
@@ -420,65 +327,17 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
     super.dispose();
   }
 
-  Future<void> _fetchByGst() async {
-    final ctrl = SahibScope.of(context);
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _fetching = true;
-      _fetchMessage = null;
-      _fetchError = false;
-    });
-
-    final result = await GstLookupService.fetchByGstin(
-      _gstinCtrl.text,
-      apiUrlTemplate: ctrl.gstApiUrl,
-      apiKey: ctrl.gstApiKey,
-    );
-    if (!mounted) return;
-
-    setState(() {
-      _fetching = false;
-      _gstinCtrl.text = result.gstin;
-      _fetchMessage = result.message;
-      _fetchError = !result.success;
-      if (result.success) {
-        _gstVerified = true;
-        _panCtrl.text = result.pan;
-        _stateCode = result.stateCode;
-        _stateCtrl.text = result.stateName;
-        _entityType = result.entityType;
-        if (result.legalName.isNotEmpty) _nameCtrl.text = result.legalName;
-        if (result.tradeName.isNotEmpty) {
-          _tradeNameCtrl.text = result.tradeName;
-        }
-        if (result.address.isNotEmpty) _addressCtrl.text = result.address;
-        if (result.city.isNotEmpty) _cityCtrl.text = result.city;
-        if (result.pincode.isNotEmpty) _pinCtrl.text = result.pincode;
-      } else if (result.pan.isNotEmpty) {
-        _panCtrl.text = result.pan;
-        _stateCode = result.stateCode;
-        _stateCtrl.text = result.stateName;
-        _entityType = result.entityType;
-      }
-    });
-  }
-
   void _save() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     final ctrl = SahibScope.of(context);
     final pal = context.palette;
     final ex = widget.existingSupplier;
-    final gstin = _gstinCtrl.text.trim();
 
     final err = ex != null
         ? ctrl.updateSupplier(
             id: ex.id,
             name: _nameCtrl.text,
             tradeName: _tradeNameCtrl.text,
-            gstin: gstin,
-            pan: _panCtrl.text,
-            stateCode: _stateCode,
-            stateName: _stateCtrl.text,
             address: _addressCtrl.text,
             city: _cityCtrl.text,
             pincode: _pinCtrl.text,
@@ -486,15 +345,10 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
             phone: _phoneCtrl.text,
             email: _emailCtrl.text,
             notes: _notesCtrl.text,
-            isGstVerified: gstin.isEmpty ? false : _gstVerified,
           )
         : ctrl.addSupplier(
             name: _nameCtrl.text,
             tradeName: _tradeNameCtrl.text,
-            gstin: gstin,
-            pan: _panCtrl.text,
-            stateCode: _stateCode,
-            stateName: _stateCtrl.text,
             address: _addressCtrl.text,
             city: _cityCtrl.text,
             pincode: _pinCtrl.text,
@@ -502,7 +356,6 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
             phone: _phoneCtrl.text,
             email: _emailCtrl.text,
             notes: _notesCtrl.text,
-            isGstVerified: gstin.isNotEmpty && _gstVerified,
           );
 
     if (err != null) {
@@ -530,7 +383,6 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ctrl = SahibScope.of(context);
     final pal = context.palette;
 
     return Scaffold(
@@ -543,151 +395,6 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           children: [
-            if (!_isEditing) ...[
-              SizedBox(
-                width: double.infinity,
-                child: SegmentedButton<bool>(
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: true,
-                      icon: Icon(Icons.qr_code_scanner_rounded, size: 16),
-                      label: Text('Fetch by GST', maxLines: 1),
-                    ),
-                    ButtonSegment(
-                      value: false,
-                      icon: Icon(Icons.edit_note_rounded, size: 16),
-                      label: Text('Manual Add', maxLines: 1),
-                    ),
-                  ],
-                  selected: {_gstMode},
-                  onSelectionChanged: (s) => setState(() => _gstMode = s.first),
-                ),
-              ),
-              const SizedBox(height: 14),
-            ],
-            if (_gstMode || _isEditing) ...[
-              FormSectionCard(
-                title: 'GSTIN Lookup',
-                subtitle: ctrl.hasGstApiConfigured
-                    ? 'Live GST API configured — enter 15-char GSTIN to auto-fill'
-                    : 'Validates checksum & decodes State/PAN. Add a GST API URL in Settings for live portal fetch.',
-                icon: Icons.verified_outlined,
-                accentColor: pal.success,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _gstinCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          maxLength: 15,
-                          decoration: const InputDecoration(
-                            labelText: 'GSTIN (15 characters)',
-                            hintText: 'e.g. 24AABCG1234A1Z6',
-                            counterText: '',
-                          ),
-                          onChanged: (_) {
-                            if (_gstVerified) {
-                              setState(() => _gstVerified = false);
-                            }
-                          },
-                          validator: (v) => GstLookupService.validateGstin(
-                            v ?? '',
-                            allowEmpty: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: FilledButton.icon(
-                          onPressed: _fetching ? null : _fetchByGst,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: pal.success,
-                            foregroundColor: pal.isDark
-                                ? const Color(0xFF042615)
-                                : Colors.white,
-                            minimumSize: const Size(0, 50),
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 14),
-                          ),
-                          icon: _fetching
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.search_rounded, size: 18),
-                          label: const Text('Fetch'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (_fetchMessage != null) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: _fetchError ? pal.dangerSoft : pal.successSoft,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: _fetchError ? pal.danger : pal.success,
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            _fetchError
-                                ? Icons.error_outline_rounded
-                                : Icons.check_circle_outline_rounded,
-                            size: 16,
-                            color: _fetchError ? pal.danger : pal.success,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _fetchMessage!,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: pal.textPrimary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (_entityType != null) ...[
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        StatusBadge(
-                          label: 'Entity: $_entityType',
-                          backgroundColor: pal.primarySoft,
-                          textColor: pal.primary,
-                        ),
-                        if (_stateCtrl.text.isNotEmpty)
-                          StatusBadge(
-                            label: '$_stateCode · ${_stateCtrl.text}',
-                            backgroundColor: pal.surfaceSubtle,
-                            textColor: pal.textPrimary,
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 14),
-            ],
             FormSectionCard(
               title: 'Business Details',
               subtitle: 'Supplier identity shown in MRN and Raw Materials',
@@ -698,8 +405,8 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
                   textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
-                    labelText: 'Supplier / Legal Name *',
-                    hintText: 'e.g., Gujarat Agro Chem Pvt. Ltd.',
+                    labelText: 'Supplier Name *',
+                    hintText: 'e.g., Gujarat Agro Chem',
                   ),
                   validator: (v) => (v == null || v.trim().length < 2)
                       ? 'Enter supplier name'
@@ -711,28 +418,8 @@ class _AddSupplierScreenState extends State<AddSupplierScreen> {
                   textCapitalization: TextCapitalization.words,
                   textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
-                    labelText: 'Trade / Short Name (optional)',
-                    hintText: 'e.g., Gujarat Agro Chem',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ResponsiveFormRow(
-                  breakpoint: 360,
-                  first: TextFormField(
-                    controller: _panCtrl,
-                    textCapitalization: TextCapitalization.characters,
-                    textInputAction: TextInputAction.next,
-                    maxLength: 10,
-                    decoration: const InputDecoration(
-                      labelText: 'PAN',
-                      counterText: '',
-                    ),
-                  ),
-                  second: TextFormField(
-                    controller: _stateCtrl,
-                    textCapitalization: TextCapitalization.words,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(labelText: 'State'),
+                    labelText: 'Legal / Trade Name (optional)',
+                    hintText: 'e.g., Gujarat Agro Chem Pvt. Ltd.',
                   ),
                 ),
               ],

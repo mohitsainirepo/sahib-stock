@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -41,6 +43,8 @@ class FirebaseSyncService {
 
   FirebaseFirestore? _db;
   FirebaseAuth? _auth;
+  final List<StreamSubscription<QuerySnapshot<Map<String, dynamic>>>> _subs = [];
+  bool get isListening => _subs.isNotEmpty;
 
   String? lastError;
 
@@ -89,78 +93,7 @@ class FirebaseSyncService {
       if (fbUser == null) {
         return (user: null, error: 'Authentication failed. Try again.');
       }
-
-      final docRef = _db!.collection('users').doc(fbUser.uid);
-      final snap = await docRef.get();
-
-      if (snap.exists && snap.data() != null) {
-        lastError = null;
-        return (user: _userFromMap(snap.data()!), error: null);
-      }
-
-      final isBootstrap = (fbUser.email ?? '').toLowerCase() ==
-              DefaultFirebaseOptions.bootstrapAdminEmail.toLowerCase() &&
-          fbUser.emailVerified;
-
-      if (isBootstrap) {
-        final adminUser = AppUser(
-          id: fbUser.uid,
-          name: (fbUser.displayName ?? '').trim().isNotEmpty
-              ? fbUser.displayName!.trim()
-              : 'Sahib Admin',
-          email: fbUser.email ?? email.trim(),
-          password: '',
-          role: UserRole.admin,
-          assignedLocationIds: const [],
-        );
-        await docRef.set({
-          'uid': adminUser.id,
-          'name': adminUser.name,
-          'email': adminUser.email,
-          'role': adminUser.role.name,
-          'assignedLocationIds': adminUser.assignedLocationIds,
-          'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-        lastError = null;
-        return (user: adminUser, error: null);
-      }
-
-      if (!fbUser.emailVerified) {
-        await fbUser.sendEmailVerification();
-        await _auth!.signOut();
-        return (
-          user: null,
-          error:
-              'Please verify your email address first. A verification link has been sent.',
-        );
-      }
-
-      // Create pending unassigned storekeeper profile (Admin must assign centres).
-      final staffUser = AppUser(
-        id: fbUser.uid,
-        name: (fbUser.displayName ?? '').trim().isNotEmpty
-            ? fbUser.displayName!.trim()
-            : (fbUser.email ?? email.trim()).split('@').first,
-        email: fbUser.email ?? email.trim(),
-        password: '',
-        role: UserRole.storekeeper,
-        assignedLocationIds: const [],
-      );
-      await docRef.set({
-        'uid': staffUser.id,
-        'name': staffUser.name,
-        'email': staffUser.email,
-        'role': staffUser.role.name,
-        'assignedLocationIds': const <String>[],
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      return (
-        user: null,
-        error:
-            'Account created. Ask your Admin to assign your Material Centres before signing in.',
-      );
+      return await _resolveUserProfile(fbUser);
     } on FirebaseAuthException catch (e) {
       return (user: null, error: _friendlyAuthError(e));
     } on FirebaseException catch (e) {
@@ -170,6 +103,106 @@ class FirebaseSyncService {
       lastError = e.toString();
       return (user: null, error: e.toString());
     }
+  }
+
+  /// Signs in with Google via Firebase Auth's built-in OAuth flow (no extra package
+  /// or SHA-1 required when Google Sign-In is enabled in Firebase).
+  Future<({AppUser? user, String? error})> signInWithGoogle() async {
+    if (!_initialized || _auth == null || _db == null) {
+      return (user: null, error: 'Firebase is not initialized.');
+    }
+    try {
+      final provider = GoogleAuthProvider()..addScope('email');
+      final cred = await _auth!.signInWithProvider(provider);
+      final fbUser = cred.user;
+      if (fbUser == null) {
+        return (user: null, error: 'Google sign-in was cancelled.');
+      }
+      return await _resolveUserProfile(fbUser);
+    } on FirebaseAuthException catch (e) {
+      return (user: null, error: _friendlyAuthError(e));
+    } on FirebaseException catch (e) {
+      lastError = e.message ?? e.code;
+      return (user: null, error: 'Database error: ${e.message ?? e.code}');
+    } catch (e) {
+      lastError = e.toString();
+      return (user: null, error: e.toString());
+    }
+  }
+
+  Future<({AppUser? user, String? error})> _resolveUserProfile(
+    User fbUser,
+  ) async {
+    final docRef = _db!.collection('users').doc(fbUser.uid);
+    final snap = await docRef.get();
+
+    if (snap.exists && snap.data() != null) {
+      lastError = null;
+      return (user: _userFromMap(snap.data()!), error: null);
+    }
+
+    final isBootstrap = (fbUser.email ?? '').toLowerCase() ==
+            DefaultFirebaseOptions.bootstrapAdminEmail.toLowerCase() &&
+        fbUser.emailVerified;
+
+    if (isBootstrap) {
+      final adminUser = AppUser(
+        id: fbUser.uid,
+        name: (fbUser.displayName ?? '').trim().isNotEmpty
+            ? fbUser.displayName!.trim()
+            : 'Sahib Admin',
+        email: fbUser.email ?? '',
+        password: '',
+        role: UserRole.admin,
+        assignedLocationIds: const [],
+      );
+      await docRef.set({
+        'uid': adminUser.id,
+        'name': adminUser.name,
+        'email': adminUser.email,
+        'role': adminUser.role.name,
+        'assignedLocationIds': adminUser.assignedLocationIds,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      lastError = null;
+      return (user: adminUser, error: null);
+    }
+
+    if (!fbUser.emailVerified) {
+      await fbUser.sendEmailVerification();
+      await _auth!.signOut();
+      return (
+        user: null,
+        error:
+            'Please verify your email address first. A verification link has been sent.',
+      );
+    }
+
+    final staffUser = AppUser(
+      id: fbUser.uid,
+      name: (fbUser.displayName ?? '').trim().isNotEmpty
+          ? fbUser.displayName!.trim()
+          : (fbUser.email ?? 'staff').split('@').first,
+      email: fbUser.email ?? '',
+      password: '',
+      role: UserRole.storekeeper,
+      assignedLocationIds: const [],
+    );
+    await docRef.set({
+      'uid': staffUser.id,
+      'name': staffUser.name,
+      'email': staffUser.email,
+      'role': staffUser.role.name,
+      'assignedLocationIds': const <String>[],
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return (
+      user: null,
+      error:
+          'Account created. Ask your Admin to assign your Material Centres before signing in.',
+    );
   }
 
   Future<String?> registerWithEmail({
@@ -211,10 +244,166 @@ class FirebaseSyncService {
   }
 
   Future<void> signOut() async {
+    await stopRealtimeListeners();
     if (!_initialized || _auth == null) return;
     try {
       await _auth!.signOut();
     } catch (_) {}
+  }
+
+  Future<void> stopRealtimeListeners() async {
+    for (final sub in _subs) {
+      await sub.cancel();
+    }
+    _subs.clear();
+  }
+
+  /// Subscribes to live Firestore `.snapshots()` across all collections so changes on
+  /// any phone update the UI immediately without tapping Sync Now.
+  Future<void> startRealtimeListeners({
+    required AppUser user,
+    void Function(List<StockLocation>)? onLocations,
+    void Function(List<Supplier>)? onSuppliers,
+    void Function(List<RawMaterialItem>)? onRawMaterials,
+    void Function(List<BulkItem>)? onBulkItems,
+    void Function(List<StockDocument>)? onDocuments,
+    void Function(List<StockMovement>)? onMovements,
+    void Function(List<ApprovalRequest>)? onApprovals,
+    void Function(Map<SeriesType, NumberSeriesConfig>)? onNumberSeries,
+    void Function(List<AuditLogEntry>)? onAuditLogs,
+    void Function(List<AppUser>)? onUsers,
+  }) async {
+    await stopRealtimeListeners();
+    if (!_initialized || _db == null || _auth?.currentUser == null) return;
+    final db = _db!;
+
+    void onErr(Object e) {
+      lastError = e is FirebaseException ? (e.message ?? e.code) : e.toString();
+    }
+
+    if (onLocations != null) {
+      _subs.add(
+        db.collection('locations').snapshots().listen(
+              (s) => onLocations(
+                s.docs.map((d) => _locationFromMap(d.data())).toList(),
+              ),
+              onError: onErr,
+            ),
+      );
+    }
+    if (onSuppliers != null) {
+      _subs.add(
+        db.collection('suppliers').snapshots().listen(
+              (s) => onSuppliers(
+                s.docs.map((d) => _supplierFromMap(d.data())).toList(),
+              ),
+              onError: onErr,
+            ),
+      );
+    }
+    if (onRawMaterials != null) {
+      _subs.add(
+        db.collection('raw_materials').snapshots().listen(
+              (s) => onRawMaterials(
+                s.docs.map((d) => _rawMaterialFromMap(d.data())).toList(),
+              ),
+              onError: onErr,
+            ),
+      );
+    }
+    if (onBulkItems != null) {
+      _subs.add(
+        db.collection('bulk_items').snapshots().listen(
+              (s) => onBulkItems(
+                s.docs.map((d) => _bulkItemFromMap(d.data())).toList(),
+              ),
+              onError: onErr,
+            ),
+      );
+    }
+    if (onDocuments != null) {
+      _subs.add(
+        db.collection('documents').snapshots().listen(
+              (s) => onDocuments(
+                s.docs.map((d) => _documentFromMap(d.data())).toList(),
+              ),
+              onError: onErr,
+            ),
+      );
+    }
+    if (onMovements != null) {
+      var rmMvs = <StockMovement>[];
+      var bkMvs = <StockMovement>[];
+      void emit() {
+        final merged = <StockMovement>[...rmMvs, ...bkMvs]
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        onMovements(merged);
+      }
+
+      _subs.add(
+        db.collection('raw_material_movements').snapshots().listen(
+              (s) {
+                rmMvs = s.docs.map((d) => _movementFromMap(d.data())).toList();
+                emit();
+              },
+              onError: onErr,
+            ),
+      );
+      _subs.add(
+        db.collection('bulk_movements').snapshots().listen(
+              (s) {
+                bkMvs = s.docs.map((d) => _movementFromMap(d.data())).toList();
+                emit();
+              },
+              onError: onErr,
+            ),
+      );
+    }
+    if (onApprovals != null) {
+      _subs.add(
+        db.collection('approvals').snapshots().listen(
+              (s) => onApprovals(
+                s.docs.map((d) => _approvalFromMap(d.data())).toList(),
+              ),
+              onError: onErr,
+            ),
+      );
+    }
+    if (onNumberSeries != null) {
+      _subs.add(
+        db.collection('number_series').snapshots().listen(
+              (s) {
+                final map = <SeriesType, NumberSeriesConfig>{};
+                for (final d in s.docs) {
+                  final cfg = NumberSeriesConfig.fromJson(d.data());
+                  map[cfg.type] = cfg;
+                }
+                onNumberSeries(map);
+              },
+              onError: onErr,
+            ),
+      );
+    }
+    if (onAuditLogs != null) {
+      _subs.add(
+        db.collection('audit_logs').snapshots().listen(
+              (s) => onAuditLogs(
+                s.docs.map((d) => _auditLogFromMap(d.data())).toList(),
+              ),
+              onError: onErr,
+            ),
+      );
+    }
+    if (onUsers != null && user.role == UserRole.admin) {
+      _subs.add(
+        db.collection('users').snapshots().listen(
+              (s) => onUsers(
+                s.docs.map((d) => _userFromMap(d.data())).toList(),
+              ),
+              onError: onErr,
+            ),
+      );
+    }
   }
 
   String _friendlyAuthError(FirebaseAuthException e) {
@@ -489,10 +678,6 @@ class FirebaseSyncService {
         'id': s.id,
         'name': s.name,
         'tradeName': s.tradeName,
-        'gstin': s.gstin,
-        'pan': s.pan,
-        'stateCode': s.stateCode,
-        'stateName': s.stateName,
         'address': s.address,
         'city': s.city,
         'pincode': s.pincode,
@@ -500,7 +685,6 @@ class FirebaseSyncService {
         'phone': s.phone,
         'email': s.email,
         'notes': s.notes,
-        'isGstVerified': s.isGstVerified,
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
@@ -508,10 +692,6 @@ class FirebaseSyncService {
         id: m['id']?.toString() ?? '',
         name: m['name']?.toString() ?? '',
         tradeName: m['tradeName']?.toString() ?? '',
-        gstin: m['gstin']?.toString() ?? '',
-        pan: m['pan']?.toString() ?? '',
-        stateCode: m['stateCode']?.toString() ?? '',
-        stateName: m['stateName']?.toString() ?? '',
         address: m['address']?.toString() ?? '',
         city: m['city']?.toString() ?? '',
         pincode: m['pincode']?.toString() ?? '',
@@ -519,7 +699,6 @@ class FirebaseSyncService {
         phone: m['phone']?.toString() ?? '',
         email: m['email']?.toString() ?? '',
         notes: m['notes']?.toString() ?? '',
-        isGstVerified: m['isGstVerified'] == true,
       );
 
   Map<String, dynamic> _rawMaterialToMap(RawMaterialItem i) => {

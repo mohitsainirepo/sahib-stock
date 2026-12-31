@@ -1,4 +1,3 @@
-import '../core/services/gst_lookup_service.dart';
 import '../models/app_models.dart';
 import '../models/enums.dart';
 
@@ -6,94 +5,68 @@ class SeedData {
   SeedData._();
 
   static final List<Supplier> suppliers = [
-    Supplier(
+    const Supplier(
       id: 'sup_01',
       name: 'Gujarat Agro Chem',
       tradeName: 'Gujarat Agro Chem Pvt. Ltd.',
-      gstin: GstLookupService.withValidCheckDigit('24AABCG1234A1Z'),
-      pan: 'AABCG1234A',
-      stateCode: '24',
-      stateName: 'Gujarat',
       address: 'Plot 42, GIDC Industrial Estate, Ankleshwar',
-      city: 'Ankleshwar',
+      city: 'Ankleshwar, GJ',
       pincode: '393002',
       contactPerson: 'Ketul Patel',
       phone: '+91 98250 44120',
       email: 'dispatch@gujaratagro.in',
-      isGstVerified: true,
     ),
-    Supplier(
+    const Supplier(
       id: 'sup_02',
       name: 'Sharda Cropchem',
       tradeName: 'Sharda Cropchem North India Depot',
-      gstin: GstLookupService.withValidCheckDigit('06AABCR9876D1Z'),
-      pan: 'AABCR9876D',
-      stateCode: '06',
-      stateName: 'Haryana',
       address: 'Sector 12, HSIIDC Industrial Area',
-      city: 'Karnal',
+      city: 'Karnal, HR',
       pincode: '132001',
       contactPerson: 'Amit Verma',
       phone: '+91 98120 77812',
       email: 'karnal@shardacrop.in',
-      isGstVerified: true,
     ),
-    Supplier(
+    const Supplier(
       id: 'sup_03',
       name: 'HPCL Specialties',
       tradeName: 'Hindustan Petroleum Specialties Ltd.',
-      gstin: GstLookupService.withValidCheckDigit('27AAACH1111C1Z'),
-      pan: 'AAACH1111C',
-      stateCode: '27',
-      stateName: 'Maharashtra',
       address: '17 Jamshedji Tata Road, Churchgate',
-      city: 'Mumbai',
+      city: 'Mumbai, MH',
       pincode: '400020',
       contactPerson: 'Sandeep Kulkarni',
       phone: '+91 98201 33490',
       email: 'solvents@hpclspec.in',
-      isGstVerified: true,
     ),
-    Supplier(
+    const Supplier(
       id: 'sup_04',
       name: 'Reliance Petro',
       tradeName: 'Reliance Petrochemicals Division',
-      gstin: GstLookupService.withValidCheckDigit('24AAACR5055K1Z'),
-      pan: 'AAACR5055K',
-      stateCode: '24',
-      stateName: 'Gujarat',
       address: 'Jamnagar Refinery Complex',
-      city: 'Jamnagar',
+      city: 'Jamnagar, GJ',
       pincode: '361142',
       contactPerson: 'Vikas Mehta',
       phone: '+91 98980 22014',
       email: 'bulk@rilpetro.in',
-      isGstVerified: true,
     ),
-    Supplier(
+    const Supplier(
       id: 'sup_05',
       name: 'Clariant India',
       tradeName: 'Clariant Specialty Chemicals Ltd.',
-      gstin: GstLookupService.withValidCheckDigit('27AAACC4123E1Z'),
-      pan: 'AAACC4123E',
-      stateCode: '27',
-      stateName: 'Maharashtra',
       address: 'Kolshet Road, Thane West',
-      city: 'Thane',
+      city: 'Thane, MH',
       pincode: '400607',
       contactPerson: 'Nitin Joshi',
       phone: '+91 98192 55601',
       email: 'agro.india@clariant.example',
-      isGstVerified: true,
     ),
     const Supplier(
       id: 'sup_06',
       name: 'Kutch Minerals',
       city: 'Bhuj, GJ',
-      stateName: 'Gujarat',
       contactPerson: 'Ramesh Jadeja',
       phone: '+91 98242 61209',
-      notes: 'Local carrier clay vendor (unregistered / composition)',
+      notes: 'Carrier clay vendor',
     ),
   ];
 

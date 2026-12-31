@@ -7,57 +7,10 @@ import '../models/enums.dart';
 import '../state/sahib_controller.dart';
 import '../widgets/common_widgets.dart';
 
-class NumberSeriesScreen extends StatefulWidget {
+class NumberSeriesScreen extends StatelessWidget {
   const NumberSeriesScreen({super.key});
 
-  @override
-  State<NumberSeriesScreen> createState() => _NumberSeriesScreenState();
-}
-
-class _NumberSeriesScreenState extends State<NumberSeriesScreen> {
-  final _urlCtrl = TextEditingController();
-  final _keyCtrl = TextEditingController();
-  bool _initialized = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_initialized) {
-      final ctrl = SahibScope.of(context);
-      _urlCtrl.text = ctrl.gstApiUrl;
-      _keyCtrl.text = ctrl.gstApiKey;
-      _initialized = true;
-    }
-  }
-
-  @override
-  void dispose() {
-    _urlCtrl.dispose();
-    _keyCtrl.dispose();
-    super.dispose();
-  }
-
-  void _saveGstApi() {
-    final ctrl = SahibScope.of(context);
-    final pal = context.palette;
-    final err = ctrl.setGstApiConfig(
-      urlTemplate: _urlCtrl.text,
-      apiKey: _keyCtrl.text,
-    );
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          err ??
-              (_urlCtrl.text.trim().isEmpty
-                  ? 'Cleared GST API URL (using local GSTIN checksum decoder).'
-                  : 'Saved GST API settings & logged in Audit Trail.'),
-        ),
-        backgroundColor: err != null ? pal.danger : pal.success,
-      ),
-    );
-  }
-
-  void _confirmReset() {
+  void _confirmReset(BuildContext context) {
     final ctrl = SahibScope.of(context);
     final pal = context.palette;
     showDialog<void>(
@@ -93,16 +46,15 @@ class _NumberSeriesScreenState extends State<NumberSeriesScreen> {
   @override
   Widget build(BuildContext context) {
     final ctrl = SahibScope.of(context);
-    final pal = context.palette;
     final seriesList = ctrl.allNumberSeries;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Number Series & GST'),
+        title: const Text('Number Series'),
         actions: [
           IconButton(
             tooltip: 'Reset defaults',
-            onPressed: _confirmReset,
+            onPressed: () => _confirmReset(context),
             icon: const Icon(Icons.restart_alt_rounded),
           ),
         ],
@@ -128,43 +80,6 @@ class _NumberSeriesScreenState extends State<NumberSeriesScreen> {
                 ),
                 if (i < seriesList.length - 1) const Divider(height: 16),
               ],
-            ],
-          ),
-          const SizedBox(height: 14),
-          FormSectionCard(
-            title: 'GST Lookup API (Optional)',
-            subtitle:
-                'Connect a live GSTIN API (e.g. GSTINCheck, AppyFlow, or your server) for automatic taxpayer name & address fetch',
-            icon: Icons.cloud_sync_outlined,
-            accentColor: pal.success,
-            children: [
-              TextField(
-                controller: _urlCtrl,
-                keyboardType: TextInputType.url,
-                decoration: const InputDecoration(
-                  labelText: 'API Endpoint URL Template',
-                  hintText: 'https://api.example.com/gst/{gstin}',
-                  helperText: 'Use {gstin} placeholder where the GSTIN goes',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _keyCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'API Key / Bearer Token (optional)',
-                  hintText: 'Sent as Authorization & x-api-key header',
-                ),
-              ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.icon(
-                  onPressed: _saveGstApi,
-                  icon: const Icon(Icons.save_outlined, size: 17),
-                  label: const Text('Save GST API'),
-                ),
-              ),
             ],
           ),
         ],

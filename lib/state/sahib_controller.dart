@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/services/firebase_sync_service.dart';
-import '../core/services/gst_lookup_service.dart';
 import '../core/theme/sahib_theme.dart';
 import '../core/utils/formatters.dart';
 import '../models/app_models.dart';
@@ -50,14 +49,13 @@ class SahibController extends ChangeNotifier {
   String _defaultRawUnit = 'kg';
   bool _showLowStockBadges = true;
   bool _autoCheckUpdates = true;
-  String _gstApiUrl = '';
-  String _gstApiKey = '';
 
   AppUser? get currentUser => _currentUser;
   bool get isAuthenticated => _currentUser != null;
   String? get selectedLocationId => _selectedLocationId;
   bool get isFirebaseReady => FirebaseSyncService.instance.isReady;
   bool get isCloudSignedIn => _cloudSignedIn;
+  bool get isRealtimeActive => FirebaseSyncService.instance.isListening;
   DateTime? get lastSyncedAt => _lastSyncedAt;
   String? get cloudLastError => FirebaseSyncService.instance.lastError;
   String get cloudProjectId => FirebaseSyncService.instance.projectId;
@@ -71,9 +69,6 @@ class SahibController extends ChangeNotifier {
   String get defaultRawUnit => _defaultRawUnit;
   bool get showLowStockBadges => _showLowStockBadges;
   bool get autoCheckUpdates => _autoCheckUpdates;
-  String get gstApiUrl => _gstApiUrl;
-  String get gstApiKey => _gstApiKey;
-  bool get hasGstApiConfigured => _gstApiUrl.trim().isNotEmpty;
 
   List<Supplier> get allSuppliers {
     final list = List.of(_suppliers);
@@ -110,8 +105,6 @@ class SahibController extends ChangeNotifier {
       _defaultRawUnit = prefs.getString('defaultRawUnit') ?? 'kg';
       _showLowStockBadges = prefs.getBool('showLowStockBadges') ?? true;
       _autoCheckUpdates = prefs.getBool('autoCheckUpdates') ?? true;
-      _gstApiUrl = prefs.getString('gstApiUrl') ?? '';
-      _gstApiKey = prefs.getString('gstApiKey') ?? '';
       final seriesRaw = prefs.getString('numberSeriesJson');
       if (seriesRaw != null && seriesRaw.isNotEmpty) {
         final decoded = jsonDecode(seriesRaw);
@@ -360,24 +353,123 @@ class SahibController extends ChangeNotifier {
     if (result.error != null || result.user == null) {
       return result.error ?? 'Sign-in failed.';
     }
-    _currentUser = result.user;
+    await _finishCloudSignIn(
+      result.user!,
+      reason: 'Firebase Email & password sign-in',
+    );
+    return null;
+  }
+
+  Future<String?> signInWithGoogle() async {
+    final result = await FirebaseSyncService.instance.signInWithGoogle();
+    if (result.error != null || result.user == null) {
+      return result.error ?? 'Google sign-in failed.';
+    }
+    await _finishCloudSignIn(
+      result.user!,
+      reason: 'Firebase Google Sign-In',
+    );
+    return null;
+  }
+
+  Future<void> _finishCloudSignIn(
+    AppUser user, {
+    required String reason,
+  }) async {
+    _currentUser = user;
     _cloudSignedIn = true;
-    _selectedLocationId = result.user!.role.canViewAllLocations ||
-            result.user!.assignedLocationIds.isEmpty
-        ? null
-        : result.user!.assignedLocationIds.first;
+    _selectedLocationId =
+        user.role.canViewAllLocations || user.assignedLocationIds.isEmpty
+            ? null
+            : user.assignedLocationIds.first;
     await syncFromCloud();
+    await _startLiveListeners(user);
     _appendAudit(
       module: StockModule.system,
       locationId: 'all',
       action: 'USER_SIGNED_IN',
-      targetName: result.user!.email,
+      targetName: user.email,
       beforeValue: '-',
-      afterValue: 'Active (${result.user!.role.label})',
-      reason: 'Firebase Email & password sign-in',
+      afterValue: 'Active (${user.role.label})',
+      reason: reason,
     );
     notifyListeners();
-    return null;
+  }
+
+  Future<void> _startLiveListeners(AppUser user) async {
+    await FirebaseSyncService.instance.startRealtimeListeners(
+      user: user,
+      onLocations: (list) {
+        if (list.isNotEmpty) {
+          _locations = list;
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+        }
+      },
+      onSuppliers: (list) {
+        if (list.isNotEmpty) {
+          _suppliers = list;
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+        }
+      },
+      onRawMaterials: (list) {
+        if (list.isNotEmpty) {
+          _rawMaterials = list;
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+        }
+      },
+      onBulkItems: (list) {
+        if (list.isNotEmpty) {
+          _bulkItems = list;
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+        }
+      },
+      onDocuments: (list) {
+        if (list.isNotEmpty) {
+          _documents = list;
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+        }
+      },
+      onMovements: (list) {
+        if (list.isNotEmpty) {
+          _movements = list;
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+        }
+      },
+      onApprovals: (list) {
+        if (list.isNotEmpty) {
+          _approvals = list;
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+        }
+      },
+      onNumberSeries: (map) {
+        if (map.isNotEmpty) {
+          _numberSeries = Map.of(map);
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+        }
+      },
+      onAuditLogs: (list) {
+        if (list.isNotEmpty) {
+          _auditLogs = list;
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+        }
+      },
+      onUsers: (list) {
+        if (list.isNotEmpty) {
+          _users = list;
+          _lastSyncedAt = DateTime.now();
+          notifyListeners();
+        }
+      },
+    );
   }
 
   Future<String?> registerWithFirebase({
@@ -2537,10 +2629,6 @@ class SahibController extends ChangeNotifier {
   String? addSupplier({
     required String name,
     String tradeName = '',
-    String gstin = '',
-    String pan = '',
-    String stateCode = '',
-    String stateName = '',
     String address = '',
     String city = '',
     String pincode = '',
@@ -2548,7 +2636,6 @@ class SahibController extends ChangeNotifier {
     String phone = '',
     String email = '',
     String notes = '',
-    bool isGstVerified = false,
   }) {
     final user = _currentUser;
     if (user == null || !user.role.canManageMasterData) {
@@ -2558,34 +2645,15 @@ class SahibController extends ChangeNotifier {
     if (cleanName.length < 2) {
       return 'Supplier name must be at least 2 characters.';
     }
-    final cleanGstin = GstLookupService.normalize(gstin);
-    if (cleanGstin.isNotEmpty) {
-      final gstErr = GstLookupService.validateGstin(cleanGstin);
-      if (gstErr != null) return gstErr;
-      final dupGstin = _suppliers.any((s) => s.gstin == cleanGstin);
-      if (dupGstin) {
-        return 'A supplier with GSTIN $cleanGstin already exists.';
-      }
-    }
     final dupName = _suppliers.any(
       (s) => s.name.toLowerCase() == cleanName.toLowerCase(),
     );
     if (dupName) return 'A supplier named "$cleanName" already exists.';
 
-    final decoded =
-        cleanGstin.isNotEmpty ? GstLookupService.decode(cleanGstin) : null;
     final sup = Supplier(
       id: _nextId('sup'),
       name: cleanName,
       tradeName: tradeName.trim(),
-      gstin: cleanGstin,
-      pan: pan.trim().isNotEmpty ? pan.trim().toUpperCase() : (decoded?.pan ?? ''),
-      stateCode: stateCode.trim().isNotEmpty
-          ? stateCode.trim()
-          : (decoded?.stateCode ?? ''),
-      stateName: stateName.trim().isNotEmpty
-          ? stateName.trim()
-          : (decoded?.stateName ?? ''),
       address: address.trim(),
       city: city.trim(),
       pincode: pincode.trim(),
@@ -2593,7 +2661,6 @@ class SahibController extends ChangeNotifier {
       phone: phone.trim(),
       email: email.trim(),
       notes: notes.trim(),
-      isGstVerified: isGstVerified || (decoded?.isChecksumValid ?? false),
     );
     _suppliers.insert(0, sup);
     _appendAudit(
@@ -2602,10 +2669,8 @@ class SahibController extends ChangeNotifier {
       action: 'SUPPLIER_ADDED',
       targetName: sup.name,
       beforeValue: '-',
-      afterValue: sup.hasGstin ? 'GSTIN ${sup.gstin}' : 'Unregistered',
-      reason: isGstVerified
-          ? 'Added supplier via GST fetch'
-          : 'Manually added supplier',
+      afterValue: sup.city.isEmpty ? sup.name : '${sup.name} · ${sup.city}',
+      reason: 'Added supplier',
     );
     if (_cloudSignedIn) FirebaseSyncService.instance.saveSupplier(sup);
     notifyListeners();
@@ -2616,10 +2681,6 @@ class SahibController extends ChangeNotifier {
     required String id,
     required String name,
     String tradeName = '',
-    String gstin = '',
-    String pan = '',
-    String stateCode = '',
-    String stateName = '',
     String address = '',
     String city = '',
     String pincode = '',
@@ -2627,7 +2688,6 @@ class SahibController extends ChangeNotifier {
     String phone = '',
     String email = '',
     String notes = '',
-    bool? isGstVerified,
   }) {
     final user = _currentUser;
     if (user == null || !user.role.canManageMasterData) {
@@ -2639,35 +2699,15 @@ class SahibController extends ChangeNotifier {
     if (cleanName.length < 2) {
       return 'Supplier name must be at least 2 characters.';
     }
-    final cleanGstin = GstLookupService.normalize(gstin);
-    if (cleanGstin.isNotEmpty) {
-      final gstErr = GstLookupService.validateGstin(cleanGstin);
-      if (gstErr != null) return gstErr;
-      final dupGstin =
-          _suppliers.any((s) => s.id != id && s.gstin == cleanGstin);
-      if (dupGstin) {
-        return 'Another supplier already uses GSTIN $cleanGstin.';
-      }
-    }
     final dupName = _suppliers.any(
       (s) => s.id != id && s.name.toLowerCase() == cleanName.toLowerCase(),
     );
     if (dupName) return 'Another supplier already has the name "$cleanName".';
 
     final old = _suppliers[idx];
-    final decoded =
-        cleanGstin.isNotEmpty ? GstLookupService.decode(cleanGstin) : null;
     final updated = old.copyWith(
       name: cleanName,
       tradeName: tradeName.trim(),
-      gstin: cleanGstin,
-      pan: pan.trim().isNotEmpty ? pan.trim().toUpperCase() : (decoded?.pan ?? ''),
-      stateCode: stateCode.trim().isNotEmpty
-          ? stateCode.trim()
-          : (decoded?.stateCode ?? ''),
-      stateName: stateName.trim().isNotEmpty
-          ? stateName.trim()
-          : (decoded?.stateName ?? ''),
       address: address.trim(),
       city: city.trim(),
       pincode: pincode.trim(),
@@ -2675,8 +2715,6 @@ class SahibController extends ChangeNotifier {
       phone: phone.trim(),
       email: email.trim(),
       notes: notes.trim(),
-      isGstVerified:
-          isGstVerified ?? (cleanGstin.isNotEmpty && (decoded?.isChecksumValid ?? false)),
     );
     _suppliers[idx] = updated;
     _appendAudit(
@@ -2684,10 +2722,8 @@ class SahibController extends ChangeNotifier {
       locationId: 'all',
       action: 'SUPPLIER_UPDATED',
       targetName: updated.name,
-      beforeValue: old.hasGstin ? '${old.name} (${old.gstin})' : old.name,
-      afterValue: updated.hasGstin
-          ? '${updated.name} (${updated.gstin})'
-          : updated.name,
+      beforeValue: old.name,
+      afterValue: updated.name,
       reason: 'Updated supplier master record',
     );
     if (_cloudSignedIn) FirebaseSyncService.instance.saveSupplier(updated);
@@ -2706,7 +2742,7 @@ class SahibController extends ChangeNotifier {
       locationId: 'all',
       action: 'SUPPLIER_DELETED',
       targetName: sup.name,
-      beforeValue: sup.hasGstin ? 'GSTIN ${sup.gstin}' : 'Unregistered',
+      beforeValue: sup.name,
       afterValue: 'Deleted',
       reason: 'Removed supplier from master list',
     );
@@ -2715,7 +2751,7 @@ class SahibController extends ChangeNotifier {
     return null;
   }
 
-  // ==================== NUMBER SERIES & GST API ====================
+  // ==================== NUMBER SERIES ====================
 
   String? updateNumberSeries(NumberSeriesConfig updated) {
     final user = _currentUser;
@@ -2762,34 +2798,10 @@ class SahibController extends ChangeNotifier {
     return null;
   }
 
-  String? setGstApiConfig({required String urlTemplate, required String apiKey}) {
-    final user = _currentUser;
-    if (user == null || user.role != UserRole.admin) {
-      return 'Only Admin can update GST API settings.';
-    }
-    final cleanUrl = urlTemplate.trim();
-    if (cleanUrl.isNotEmpty &&
-        !cleanUrl.startsWith('http://') &&
-        !cleanUrl.startsWith('https://')) {
-      return 'API URL must start with https:// or http://';
-    }
-    _gstApiUrl = cleanUrl;
-    _gstApiKey = apiKey.trim();
-    _savePref((p) {
-      p.setString('gstApiUrl', _gstApiUrl);
-      p.setString('gstApiKey', _gstApiKey);
-    });
-    _appendAudit(
-      module: StockModule.system,
-      locationId: 'all',
-      action: 'GST_API_UPDATED',
-      targetName: 'GST Lookup API',
-      beforeValue: '-',
-      afterValue: _gstApiUrl.isEmpty ? 'Local decoder only' : 'Live API configured',
-      reason: 'Updated GST fetch API configuration',
-    );
-    notifyListeners();
-    return null;
+  @override
+  void dispose() {
+    FirebaseSyncService.instance.stopRealtimeListeners();
+    super.dispose();
   }
 }
 

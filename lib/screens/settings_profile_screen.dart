@@ -268,11 +268,11 @@ class _SettingsProfileScreenState extends State<SettingsProfileScreen> {
                     ),
                   ),
                   title: const Text(
-                    'Suppliers (GST)',
+                    'Suppliers',
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    '${ctrl.allSuppliers.length} suppliers · Fetch by GST or add manually',
+                    '${ctrl.allSuppliers.length} suppliers · Add, edit, or delete',
                     style: TextStyle(fontSize: 12, color: pal.textSecondary),
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
@@ -298,7 +298,7 @@ class _SettingsProfileScreenState extends State<SettingsProfileScreen> {
                     ),
                   ),
                   title: const Text(
-                    'Number Series & GST API',
+                    'Number Series',
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
@@ -600,10 +600,12 @@ class _SettingsProfileScreenState extends State<SettingsProfileScreen> {
                   ),
                 ],
               ),
-              if (ctrl.lastSyncedAt != null) ...[
+              if (ctrl.lastSyncedAt != null || ctrl.isRealtimeActive) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Region: ${ctrl.cloudRegion} · Last synced just now',
+                  ctrl.isRealtimeActive
+                      ? 'Region: ${ctrl.cloudRegion} · Real-time updates active'
+                      : 'Region: ${ctrl.cloudRegion} · Synced just now',
                   style: TextStyle(fontSize: 11.5, color: pal.textMuted),
                 ),
               ],

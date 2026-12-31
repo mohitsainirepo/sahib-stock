@@ -4,10 +4,9 @@ import '../core/theme/sahib_theme.dart';
 import '../models/app_models.dart';
 import '../screens/suppliers_screen.dart';
 import '../state/sahib_controller.dart';
-import 'common_widgets.dart';
 
 /// Opens a searchable bottom sheet to pick a supplier from the managed Suppliers
-/// list (or jump directly to Add / Fetch by GST).
+/// list (or jump directly to Add Supplier).
 Future<Supplier?> showSupplierPickerSheet(BuildContext context) {
   return showModalBottomSheet<Supplier>(
     context: context,
@@ -39,8 +38,8 @@ class _SupplierPickerSheetState extends State<_SupplierPickerSheet> {
       if (q.isEmpty) return true;
       return s.name.toLowerCase().contains(q) ||
           s.tradeName.toLowerCase().contains(q) ||
-          s.gstin.toLowerCase().contains(q) ||
-          s.city.toLowerCase().contains(q);
+          s.city.toLowerCase().contains(q) ||
+          s.contactPerson.toLowerCase().contains(q);
     }).toList();
 
     return SafeArea(
@@ -93,7 +92,7 @@ class _SupplierPickerSheetState extends State<_SupplierPickerSheet> {
                       }
                     },
                     icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('New / GST'),
+                    label: const Text('Add New'),
                   ),
               ],
             ),
@@ -101,7 +100,7 @@ class _SupplierPickerSheetState extends State<_SupplierPickerSheet> {
             TextField(
               onChanged: (v) => setState(() => _search = v),
               decoration: const InputDecoration(
-                hintText: 'Search name, GSTIN, or city...',
+                hintText: 'Search supplier name, city, or contact...',
                 prefixIcon: Icon(Icons.search_rounded, size: 20),
                 isDense: true,
               ),
@@ -143,17 +142,13 @@ class _SupplierPickerSheetState extends State<_SupplierPickerSheet> {
                                   Container(
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      color: s.hasGstin
-                                          ? pal.successSoft
-                                          : pal.surfaceSubtle,
+                                      color: pal.primarySoft,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Icon(
                                       Icons.business_outlined,
                                       size: 18,
-                                      color: s.hasGstin
-                                          ? pal.success
-                                          : pal.textSecondary,
+                                      color: pal.primary,
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -174,9 +169,7 @@ class _SupplierPickerSheetState extends State<_SupplierPickerSheet> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          s.hasGstin
-                                              ? '${s.gstin} · ${s.stateName.isEmpty ? s.city : s.stateName}'
-                                              : s.displaySubtitle,
+                                          s.displaySubtitle,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -187,12 +180,11 @@ class _SupplierPickerSheetState extends State<_SupplierPickerSheet> {
                                       ],
                                     ),
                                   ),
-                                  if (s.isGstVerified)
-                                    StatusBadge(
-                                      label: 'GST',
-                                      backgroundColor: pal.successSoft,
-                                      textColor: pal.success,
-                                    ),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 18,
+                                    color: pal.textMuted,
+                                  ),
                                 ],
                               ),
                             ),

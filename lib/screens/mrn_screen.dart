@@ -26,7 +26,6 @@ class _MrnScreenState extends State<MrnScreen> {
   final _notesCtrl = TextEditingController();
 
   String? _locationId;
-  Supplier? _selectedSupplier;
   MrnQcStatus _qcStatus = MrnQcStatus.accepted;
   final List<DocumentLineItem> _lines = [];
   bool _initialized = false;
@@ -178,25 +177,16 @@ class _MrnScreenState extends State<MrnScreen> {
                 TextFormField(
                   controller: _supplierCtrl,
                   textInputAction: TextInputAction.next,
-                  onChanged: (v) {
-                    if (_selectedSupplier != null &&
-                        v.trim() != _selectedSupplier!.name) {
-                      setState(() => _selectedSupplier = null);
-                    }
-                  },
                   decoration: InputDecoration(
                     labelText: 'Supplier / Source Party *',
                     hintText: 'Tap icon to pick or type manually',
                     suffixIcon: IconButton(
-                      tooltip: 'Choose Supplier / Fetch GST',
+                      tooltip: 'Choose Supplier',
                       icon: const Icon(Icons.business_outlined),
                       onPressed: () async {
                         final picked = await showSupplierPickerSheet(context);
                         if (picked != null && mounted) {
-                          setState(() {
-                            _selectedSupplier = picked;
-                            _supplierCtrl.text = picked.name;
-                          });
+                          setState(() => _supplierCtrl.text = picked.name);
                         }
                       },
                     ),
@@ -205,20 +195,6 @@ class _MrnScreenState extends State<MrnScreen> {
                       ? 'Supplier is required'
                       : null,
                 ),
-                if (_selectedSupplier != null &&
-                    _selectedSupplier!.hasGstin) ...[
-                  const SizedBox(height: 6),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: StatusBadge(
-                      label:
-                          'GSTIN: ${_selectedSupplier!.gstin}${_selectedSupplier!.stateName.isEmpty ? '' : ' · ${_selectedSupplier!.stateName}'}',
-                      backgroundColor: pal.successSoft,
-                      textColor: pal.success,
-                      icon: Icons.verified_outlined,
-                    ),
-                  ),
-                ],
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _vehicleCtrl,

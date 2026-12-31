@@ -5,8 +5,8 @@ rules_version = '2';
 //   role ('admin'|'manager'|'storekeeper'|'auditor'), assignedLocationIds (list <= 50 unique),
 //   createdAt (opt timestamp == request.time on create), updatedAt (opt timestamp == request.time).
 // - locations/{locationId}: id (immutable == docId), name (2..120), code (1..30), type (1..80), city (<= 100), updatedAt (opt == request.time).
-// - suppliers/{supplierId}: id (immutable == docId), name (2..160), tradeName/gstin (empty or 15-char Indian GSTIN)/
-//   pan/stateCode/stateName/address/city/pincode/contactPerson/phone/email (empty or valid email)/notes, isGstVerified (opt bool), updatedAt.
+// - suppliers/{supplierId}: id (immutable == docId), name (2..160), tradeName/address/city/pincode/
+//   contactPerson/phone/email (empty or valid email)/notes, updatedAt.
 // - raw_materials/{itemId}: id (immutable == docId), code, name, category (enum), locationId, unit,
 //   defaultPackSize/defaultTareKg/minStock/systemStock (0..100000000), batchNo, supplier,
 //   expiryDate/lastCountedAt/updatedAt (opt timestamp), lastMovementId (opt string, required on storekeeper stock writes).
@@ -32,7 +32,7 @@ rules_version = '2';
 //   suffix, allowOverride (bool), updatedAt (opt == request.time).
 // - audit_logs/{logId}: id (== docId), module, locationId, action, targetName, beforeValue, afterValue, reason,
 //   userId (== auth.uid), userName (matches userDoc.name), userRole (matches user role), timestamp (== request.time).
-// - settings/{settingId}: Admin-only non-secret config (gstApiUrlTemplate https only <= 300, gstLookupEnabled bool, companyName <= 160, updatedAt).
+// - settings/{settingId}: Admin-only non-secret config (companyName <= 160, updatedAt).
 //
 // Access Matrix (Root bootstrap admin: asmohitsaini@gmail.com with email_verified == true; multi-admin roles stored in users/{uid}):
 // - isActiveMember() = isManager() || isAuditor() || isAssignedStorekeeper() (assignedLocationIds.size() > 0).
@@ -156,20 +156,6 @@ service cloud.firestore {
         && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
     }
 
-    function isValidGstinOrEmpty(val) {
-      return val == ''
-        || (val is string
-          && val.size() == 15
-          && val.matches("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$"));
-    }
-
-    function isValidUrlOrEmpty(val) {
-      return val == ''
-        || (val is string
-          && val.size() <= 300
-          && val.matches("^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/.*)?$"));
-    }
-
     function roleMatchesCaller(claimedRole) {
       return (isBootstrapAdmin() && !hasUserDoc() && claimedRole == 'admin')
         || (hasUserDoc() && claimedRole == userRole());
@@ -208,17 +194,12 @@ service cloud.firestore {
     function isValidSupplier(data) {
       return data.keys().hasAll(['id', 'name'])
         && data.keys().hasOnly([
-          'id', 'name', 'tradeName', 'gstin', 'pan', 'stateCode', 'stateName',
-          'address', 'city', 'pincode', 'contactPerson', 'phone', 'email',
-          'notes', 'isGstVerified', 'updatedAt'
+          'id', 'name', 'tradeName', 'address', 'city', 'pincode',
+          'contactPerson', 'phone', 'email', 'notes', 'updatedAt'
         ])
         && isNonEmptyStr(data.id, 60)
         && isStr(data.name, 160) && data.name.size() >= 2
         && isOptStr(data, 'tradeName', 160)
-        && (!('gstin' in data) || data.gstin == null || isValidGstinOrEmpty(data.gstin))
-        && isOptStr(data, 'pan', 10)
-        && isOptStr(data, 'stateCode', 2)
-        && isOptStr(data, 'stateName', 60)
         && isOptStr(data, 'address', 300)
         && isOptStr(data, 'city', 80)
         && isOptStr(data, 'pincode', 10)
@@ -226,7 +207,6 @@ service cloud.firestore {
         && isOptStr(data, 'phone', 30)
         && (!('email' in data) || data.email == null || data.email == '' || isValidEmail(data.email))
         && isOptStr(data, 'notes', 500)
-        && (!('isGstVerified' in data) || data.isGstVerified is bool)
         && isOptTimestamp(data, 'updatedAt');
     }
 
@@ -462,9 +442,7 @@ service cloud.firestore {
     }
 
     function isValidSetting(data) {
-      return data.keys().hasOnly(['gstApiUrlTemplate', 'gstLookupEnabled', 'companyName', 'updatedAt'])
-        && (!('gstApiUrlTemplate' in data) || data.gstApiUrlTemplate == null || isValidUrlOrEmpty(data.gstApiUrlTemplate))
-        && (!('gstLookupEnabled' in data) || data.gstLookupEnabled is bool)
+      return data.keys().hasOnly(['companyName', 'updatedAt'])
         && isOptStr(data, 'companyName', 160)
         && isOptTimestamp(data, 'updatedAt');
     }
@@ -511,7 +489,7 @@ service cloud.firestore {
       allow delete: if isManager();
     }
 
-    // Suppliers (GST / Unregistered — restricted to active members only)
+    // Suppliers (restricted to active members only)
     match /suppliers/{supplierId} {
       allow get, list: if isActiveMember();
       allow create: if isManager()

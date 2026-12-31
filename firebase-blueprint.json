@@ -11,7 +11,7 @@
       "path": "locations/{locationId}"
     },
     "suppliers": {
-      "description": "Supplier master records with optional GSTIN, PAN, state, address, and contact details.",
+      "description": "Supplier master records with contact and address details.",
       "path": "suppliers/{supplierId}"
     },
     "raw_materials": {
@@ -47,7 +47,7 @@
       "path": "audit_logs/{logId}"
     },
     "settings": {
-      "description": "Manager/Admin workspace configuration (e.g. GST API endpoint).",
+      "description": "Admin workspace configuration (non-secret company profile).",
       "path": "settings/{settingId}"
     }
   }

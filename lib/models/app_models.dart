@@ -78,16 +78,12 @@ class StockLocation {
   }
 }
 
-/// Vendor / Supplier master record with optional GST metadata.
+/// Vendor / Supplier master record.
 class Supplier {
   const Supplier({
     required this.id,
     required this.name,
     this.tradeName = '',
-    this.gstin = '',
-    this.pan = '',
-    this.stateCode = '',
-    this.stateName = '',
     this.address = '',
     this.city = '',
     this.pincode = '',
@@ -95,16 +91,11 @@ class Supplier {
     this.phone = '',
     this.email = '',
     this.notes = '',
-    this.isGstVerified = false,
   });
 
   final String id;
   final String name;
   final String tradeName;
-  final String gstin;
-  final String pan;
-  final String stateCode;
-  final String stateName;
   final String address;
   final String city;
   final String pincode;
@@ -112,28 +103,17 @@ class Supplier {
   final String phone;
   final String email;
   final String notes;
-  final bool isGstVerified;
-
-  bool get hasGstin => gstin.trim().isNotEmpty;
 
   String get displaySubtitle {
     final parts = <String>[];
     if (city.trim().isNotEmpty) parts.add(city.trim());
-    if (stateName.trim().isNotEmpty &&
-        !city.toLowerCase().contains(stateName.toLowerCase())) {
-      parts.add(stateName.trim());
-    }
     if (contactPerson.trim().isNotEmpty) parts.add(contactPerson.trim());
-    return parts.isEmpty ? 'No location details' : parts.join(' · ');
+    return parts.isEmpty ? 'No contact details' : parts.join(' · ');
   }
 
   Supplier copyWith({
     String? name,
     String? tradeName,
-    String? gstin,
-    String? pan,
-    String? stateCode,
-    String? stateName,
     String? address,
     String? city,
     String? pincode,
@@ -141,16 +121,11 @@ class Supplier {
     String? phone,
     String? email,
     String? notes,
-    bool? isGstVerified,
   }) {
     return Supplier(
       id: id,
       name: name ?? this.name,
       tradeName: tradeName ?? this.tradeName,
-      gstin: gstin ?? this.gstin,
-      pan: pan ?? this.pan,
-      stateCode: stateCode ?? this.stateCode,
-      stateName: stateName ?? this.stateName,
       address: address ?? this.address,
       city: city ?? this.city,
       pincode: pincode ?? this.pincode,
@@ -158,7 +133,6 @@ class Supplier {
       phone: phone ?? this.phone,
       email: email ?? this.email,
       notes: notes ?? this.notes,
-      isGstVerified: isGstVerified ?? this.isGstVerified,
     );
   }
 }

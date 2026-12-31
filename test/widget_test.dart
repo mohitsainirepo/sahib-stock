@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sahib_stock/app.dart';
 import 'package:sahib_stock/core/services/app_updater_service.dart';
-import 'package:sahib_stock/core/services/gst_lookup_service.dart';
 import 'package:sahib_stock/core/utils/responsive.dart';
 import 'package:sahib_stock/core/utils/stock_calculator.dart';
 import 'package:sahib_stock/models/app_models.dart';
@@ -411,19 +410,19 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Suppliers (GST)'));
+    await tester.tap(find.text('Suppliers'));
     await tester.pumpAndSettle();
     expect(find.text('Add Supplier'), findsOneWidget);
     await tester.tap(find.text('Add Supplier'));
     await tester.pumpAndSettle();
-    expect(find.text('Fetch by GST'), findsOneWidget);
-    expect(find.text('Manual Add'), findsOneWidget);
+    expect(find.text('Business Details'), findsOneWidget);
+    expect(find.text('Save Supplier'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Number Series & GST API'));
+    await tester.tap(find.text('Number Series'));
     await tester.pumpAndSettle();
     expect(find.text('SKU, Batch & Voucher Series'), findsOneWidget);
     await tester.tap(find.text('Raw Material SKU'));
@@ -444,56 +443,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  group('GST Lookup, Suppliers & Number Series', () {
-    test('GstLookupService validates Mod-36 checksum and decodes state/PAN', () {
-      final valid = GstLookupService.withValidCheckDigit('03AAACS5678B1Z');
-      expect(GstLookupService.validateGstin(valid), isNull);
-      final decoded = GstLookupService.decode(valid);
-      expect(decoded, isNotNull);
-      expect(decoded!.stateCode, '03');
-      expect(decoded.stateName, 'Punjab');
-      expect(decoded.pan, 'AAACS5678B');
-      expect(decoded.entityType, 'Company');
-
-      final tampered = '${valid.substring(0, 14)}${valid[14] == '0' ? '1' : '0'}';
-      expect(GstLookupService.validateGstin(tampered), isNotNull);
-    });
-
-    test('GstLookupService parses standard live API JSON response', () {
-      final valid = GstLookupService.withValidCheckDigit('24AABCG1234A1Z');
-      final decoded = GstLookupService.decode(valid)!;
-      final res = GstLookupService.parseApiResponse(
-        '{"data":{"lgnm":"Agro Test Pvt Ltd","tradeNam":"Agro Test","sts":"Active","pradr":{"addr":{"bno":"12","st":"GIDC","dst":"Ankleshwar","stcd":"Gujarat","pncd":"393002"}}}}',
-        decoded,
-      );
-      expect(res, isNotNull);
-      expect(res!.fromLiveApi, isTrue);
-      expect(res.legalName, 'Agro Test Pvt Ltd');
-      expect(res.city, 'Ankleshwar');
-      expect(res.pincode, '393002');
-    });
-
-    test('Supplier CRUD logs audit trail and prevents duplicate GSTIN', () {
+  group('Suppliers, Number Series & Auth UI', () {
+    test('Supplier CRUD logs audit trail and prevents duplicate name', () {
       final ctrl = SahibController();
       expect(
         ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
         isNull,
       );
       final initialCount = ctrl.allSuppliers.length;
-      final gstin = GstLookupService.withValidCheckDigit('03AABCP9999K1Z');
 
       expect(
         ctrl.addSupplier(
           name: 'Punjab Agro Solvents',
-          gstin: gstin,
           city: 'Ludhiana',
-          isGstVerified: true,
+          phone: '+91 98140 12345',
         ),
         isNull,
       );
       expect(ctrl.allSuppliers.length, initialCount + 1);
       expect(
-        ctrl.addSupplier(name: 'Dup GST Supplier', gstin: gstin),
+        ctrl.addSupplier(name: 'Punjab Agro Solvents', city: 'Bathinda'),
         isNotNull,
       );
 
@@ -502,7 +471,6 @@ void main() {
         ctrl.updateSupplier(
           id: added.id,
           name: 'Punjab Agro Solvents LLP',
-          gstin: gstin,
           city: 'Jalandhar',
         ),
         isNull,
@@ -544,6 +512,19 @@ void main() {
       );
       expect(ctrl.nextRawSku(categoryCode: 'TEC'), 'RM-TEC-702');
       expect(ctrl.nextRawBatch(), isNot(firstBatch));
+    });
+
+    testWidgets('Login screen exposes Create Account and Forgot Password',
+        (tester) async {
+      await tester.pumpWidget(const SahibApp());
+      await tester.pumpAndSettle();
+      expect(find.text('Forgot Password?'), findsOneWidget);
+      expect(find.text('Create Account'), findsOneWidget);
+      await tester.tap(find.text('Create Account'));
+      await tester.pumpAndSettle();
+      expect(find.text('Register for Sahib Stock'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
     });
   });
 }
