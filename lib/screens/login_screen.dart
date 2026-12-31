@@ -15,6 +15,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController(text: 'admin@sahib.com');
   final _passwordController = TextEditingController(text: 'password123');
   bool _obscurePassword = true;
+  bool _submitting = false;
+  bool _usedDemoChip = false;
   String? _errorText;
 
   @override
@@ -24,24 +26,53 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _submit() {
-    setState(() => _errorText = null);
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+  Future<void> _submit() async {
+    setState(() {
+      _errorText = null;
+      _submitting = true;
+    });
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      setState(() => _submitting = false);
+      return;
+    }
 
     final ctrl = SahibScope.of(context);
-    final error = ctrl.signIn(
-      email: _emailController.text,
-      password: _passwordController.text,
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+    final isDemoEmail = ctrl.demoUsers.any(
+      (u) => u.email.toLowerCase() == email.toLowerCase(),
     );
-    if (error != null) {
-      setState(() => _errorText = error);
+
+    if (ctrl.isFirebaseReady && !_usedDemoChip && !isDemoEmail) {
+      final error = await ctrl.signInWithFirebase(
+        email: email,
+        password: password,
+      );
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _errorText = error;
+        });
+      }
+      return;
+    }
+
+    final error = ctrl.signIn(email: email, password: password);
+    if (mounted) {
+      setState(() {
+        _submitting = false;
+        _errorText = error;
+      });
     }
   }
 
   void _fillDemo(String email, String password) {
     _emailController.text = email;
     _passwordController.text = password;
-    setState(() => _errorText = null);
+    setState(() {
+      _usedDemoChip = true;
+      _errorText = null;
+    });
   }
 
   @override
@@ -114,7 +145,41 @@ class _LoginScreenState extends State<LoginScreen> {
                           color: pal.textSecondary,
                         ),
                       ),
-                      const SizedBox(height: 28),
+                      if (ctrl.isFirebaseReady) ...[
+                        const SizedBox(height: 10),
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: pal.successSoft,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.cloud_done_outlined,
+                                  size: 14,
+                                  color: pal.success,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  'Firebase Connected · ${ctrl.cloudDatabaseId}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: pal.success,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 24),
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(22),
@@ -143,6 +208,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                 TextFormField(
                                   controller: _emailController,
                                   keyboardType: TextInputType.emailAddress,
+                                  onChanged: (_) {
+                                    if (_usedDemoChip) _usedDemoChip = false;
+                                  },
                                   decoration: const InputDecoration(
                                     labelText: 'Email Address',
                                     prefixIcon: Icon(Icons.email_outlined),
@@ -206,9 +274,17 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ],
                                 const SizedBox(height: 20),
                                 FilledButton.icon(
-                                  onPressed: _submit,
-                                  icon: const Icon(Icons.login_rounded, size: 18),
-                                  label: const Text('Sign In'),
+                                  onPressed: _submitting ? null : _submit,
+                                  icon: _submitting
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.login_rounded, size: 18),
+                                  label: Text(_submitting ? 'Signing In...' : 'Sign In'),
                                 ),
                               ],
                             ),

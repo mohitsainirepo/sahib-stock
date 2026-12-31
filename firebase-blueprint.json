@@ -1,0 +1,54 @@
+{
+  "database": "sahib-stock-db",
+  "projectId": "cedar-deck-3drm3",
+  "entities": {
+    "users": {
+      "description": "User profiles, RBAC roles (admin, manager, storekeeper, auditor), and assigned material centres.",
+      "path": "users/{uid}"
+    },
+    "locations": {
+      "description": "Material centres (manufacturing plants, raw godowns, bulk tank farms).",
+      "path": "locations/{locationId}"
+    },
+    "suppliers": {
+      "description": "Supplier master records with optional GSTIN, PAN, state, address, and contact details.",
+      "path": "suppliers/{supplierId}"
+    },
+    "raw_materials": {
+      "description": "Separate master collection for Raw Materials (technical, solvent, emulsifier, filler, additive, packaging).",
+      "path": "raw_materials/{itemId}"
+    },
+    "bulk_items": {
+      "description": "Separate master collection for Bulk Formulations, storage tanks, IBC totes, drums, silos, and dip charts.",
+      "path": "bulk_items/{itemId}"
+    },
+    "documents": {
+      "description": "Immutable multi-item vouchers for MRN, Stock Transfer, and Production Issue.",
+      "path": "documents/{docId}"
+    },
+    "raw_material_movements": {
+      "description": "Immutable raw material stock movement ledger.",
+      "path": "raw_material_movements/{movementId}"
+    },
+    "bulk_movements": {
+      "description": "Immutable bulk stock movement ledger.",
+      "path": "bulk_movements/{movementId}"
+    },
+    "approvals": {
+      "description": "Pending and reviewed physical count variance approval requests.",
+      "path": "approvals/{approvalId}"
+    },
+    "number_series": {
+      "description": "Auto/Manual SKU, Batch, MRN, Transfer, and Production Issue numbering series.",
+      "path": "number_series/{seriesId}"
+    },
+    "audit_logs": {
+      "description": "Append-only tamper-proof audit trail stamped with server timestamp.",
+      "path": "audit_logs/{logId}"
+    },
+    "settings": {
+      "description": "Manager/Admin workspace configuration (e.g. GST API endpoint).",
+      "path": "settings/{settingId}"
+    }
+  }
+}

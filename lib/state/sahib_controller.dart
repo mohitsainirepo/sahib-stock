@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/services/firebase_sync_service.dart';
 import '../core/services/gst_lookup_service.dart';
 import '../core/theme/sahib_theme.dart';
 import '../core/utils/formatters.dart';
@@ -24,7 +25,7 @@ class SahibController extends ChangeNotifier {
     _auditLogs = List.of(SeedData.auditLogs);
   }
 
-  late final List<StockLocation> _locations;
+  late List<StockLocation> _locations;
   late List<Supplier> _suppliers;
   late Map<SeriesType, NumberSeriesConfig> _numberSeries;
   late List<AppUser> _users;
@@ -38,6 +39,8 @@ class SahibController extends ChangeNotifier {
   AppUser? _currentUser;
   String? _selectedLocationId; // null means 'All accessible locations'
   int _idCounter = 200;
+  bool _cloudSignedIn = false;
+  DateTime? _lastSyncedAt;
 
   // Theme & app customisation settings
   ThemeMode _themeMode = ThemeMode.system;
@@ -53,6 +56,13 @@ class SahibController extends ChangeNotifier {
   AppUser? get currentUser => _currentUser;
   bool get isAuthenticated => _currentUser != null;
   String? get selectedLocationId => _selectedLocationId;
+  bool get isFirebaseReady => FirebaseSyncService.instance.isReady;
+  bool get isCloudSignedIn => _cloudSignedIn;
+  DateTime? get lastSyncedAt => _lastSyncedAt;
+  String? get cloudLastError => FirebaseSyncService.instance.lastError;
+  String get cloudProjectId => FirebaseSyncService.instance.projectId;
+  String get cloudDatabaseId => FirebaseSyncService.instance.databaseId;
+  String get cloudRegion => FirebaseSyncService.instance.region;
 
   ThemeMode get themeMode => _themeMode;
   AccentPreset get accentPreset => _accentPreset;
@@ -339,6 +349,93 @@ class SahibController extends ChangeNotifier {
     return 'Invalid email or password.';
   }
 
+  Future<String?> signInWithFirebase({
+    required String email,
+    required String password,
+  }) async {
+    final result = await FirebaseSyncService.instance.signInWithEmail(
+      email: email,
+      password: password,
+    );
+    if (result.error != null || result.user == null) {
+      return result.error ?? 'Sign-in failed.';
+    }
+    _currentUser = result.user;
+    _cloudSignedIn = true;
+    _selectedLocationId = result.user!.role.canViewAllLocations ||
+            result.user!.assignedLocationIds.isEmpty
+        ? null
+        : result.user!.assignedLocationIds.first;
+    await syncFromCloud();
+    _appendAudit(
+      module: StockModule.system,
+      locationId: 'all',
+      action: 'USER_SIGNED_IN',
+      targetName: result.user!.email,
+      beforeValue: '-',
+      afterValue: 'Active (${result.user!.role.label})',
+      reason: 'Firebase Email & password sign-in',
+    );
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> registerWithFirebase({
+    required String name,
+    required String email,
+    required String password,
+  }) =>
+      FirebaseSyncService.instance.registerWithEmail(
+        name: name,
+        email: email,
+        password: password,
+      );
+
+  Future<String?> sendPasswordReset(String email) =>
+      FirebaseSyncService.instance.sendPasswordReset(email);
+
+  Future<String?> syncFromCloud() async {
+    final user = _currentUser;
+    if (user == null || !_cloudSignedIn) {
+      return 'Sign in with a Firebase account to sync.';
+    }
+    final snap = await FirebaseSyncService.instance.fetchSnapshot(user);
+    if (snap == null) {
+      return FirebaseSyncService.instance.lastError ?? 'Could not sync data.';
+    }
+    if (snap.locations.isNotEmpty) _locations = snap.locations;
+    if (snap.suppliers.isNotEmpty) _suppliers = snap.suppliers;
+    if (snap.rawMaterials.isNotEmpty) _rawMaterials = snap.rawMaterials;
+    if (snap.bulkItems.isNotEmpty) _bulkItems = snap.bulkItems;
+    if (snap.documents.isNotEmpty) _documents = snap.documents;
+    if (snap.movements.isNotEmpty) _movements = snap.movements;
+    if (snap.approvals.isNotEmpty) _approvals = snap.approvals;
+    if (snap.numberSeries.isNotEmpty) {
+      _numberSeries = Map.of(snap.numberSeries);
+    }
+    if (snap.auditLogs.isNotEmpty) _auditLogs = snap.auditLogs;
+    if (snap.users.isNotEmpty) _users = snap.users;
+    _lastSyncedAt = DateTime.now();
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> seedCloudMasterData() async {
+    if (_currentUser?.role != UserRole.admin) {
+      return 'Only Admin can seed initial cloud data.';
+    }
+    final err = await FirebaseSyncService.instance.seedInitialMasterData(
+      locations: SeedData.locations,
+      suppliers: SeedData.suppliers,
+      rawMaterials: SeedData.rawMaterials,
+      bulkItems: SeedData.bulkItems,
+      numberSeries: SeedData.defaultNumberSeries.values.toList(),
+    );
+    if (err != null) return err;
+    await syncFromCloud();
+    return null;
+  }
+
   void signOut() {
     final user = _currentUser;
     if (user != null) {
@@ -352,6 +449,10 @@ class SahibController extends ChangeNotifier {
         reason: 'Manual sign-out',
       );
     }
+    if (_cloudSignedIn) {
+      FirebaseSyncService.instance.signOut();
+    }
+    _cloudSignedIn = false;
     _currentUser = null;
     _selectedLocationId = null;
     notifyListeners();
@@ -375,22 +476,23 @@ class SahibController extends ChangeNotifier {
   }) {
     final user = _currentUser;
     if (user == null) return;
-    _auditLogs.insert(
-      0,
-      AuditLogEntry(
-        id: _nextId('log'),
-        module: module,
-        locationId: locationId,
-        action: action,
-        targetName: targetName,
-        beforeValue: beforeValue,
-        afterValue: afterValue,
-        reason: reason.trim().isEmpty ? 'No remarks' : reason.trim(),
-        userName: user.name,
-        userRole: user.role.label,
-        timestamp: DateTime.now(),
-      ),
+    final entry = AuditLogEntry(
+      id: _nextId('log'),
+      module: module,
+      locationId: locationId,
+      action: action,
+      targetName: targetName,
+      beforeValue: beforeValue,
+      afterValue: afterValue,
+      reason: reason.trim().isEmpty ? 'No remarks' : reason.trim(),
+      userName: user.name,
+      userRole: user.role.label,
+      timestamp: DateTime.now(),
     );
+    _auditLogs.insert(0, entry);
+    if (_cloudSignedIn) {
+      FirebaseSyncService.instance.saveAuditLog(entry);
+    }
   }
 
   String previewSeriesNumber(SeriesType type, {String? tag}) =>
@@ -648,6 +750,10 @@ class SahibController extends ChangeNotifier {
     final user = _currentUser;
     if (user == null || !user.role.canRecordMovement) {
       return 'Your role cannot transfer stock.';
+    }
+    if (!user.canAccessLocation(sourceLocationId) ||
+        !user.canAccessLocation(destinationLocationId)) {
+      return 'You can only transfer stock between your assigned centres.';
     }
     if (sourceLocationId == destinationLocationId) {
       return 'Destination centre must differ from the source centre.';
@@ -1920,6 +2026,7 @@ class SahibController extends ChangeNotifier {
       item.batchNo,
       tag: category.shortCode,
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.saveRawMaterial(item);
     notifyListeners();
     return null;
   }
@@ -1983,6 +2090,7 @@ class SahibController extends ChangeNotifier {
       item.batchNo,
       tag: containerType.shortCode,
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.saveBulkItem(item);
     notifyListeners();
     return null;
   }
@@ -2038,6 +2146,7 @@ class SahibController extends ChangeNotifier {
           '${updated.name} (${SahibFormat.qty(updated.systemStock, unit: updated.unit)})',
       reason: 'Updated raw material details',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.saveRawMaterial(updated);
     notifyListeners();
     return null;
   }
@@ -2061,6 +2170,7 @@ class SahibController extends ChangeNotifier {
       afterValue: 'Deleted',
       reason: 'Removed raw material from catalog',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.deleteRawMaterial(item.id);
     notifyListeners();
     return null;
   }
@@ -2121,6 +2231,7 @@ class SahibController extends ChangeNotifier {
           '${updated.tankOrBayCode} (${SahibFormat.qty(updated.systemStock, unit: updated.unit)})',
       reason: 'Updated bulk product details',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.saveBulkItem(updated);
     notifyListeners();
     return null;
   }
@@ -2144,6 +2255,7 @@ class SahibController extends ChangeNotifier {
       afterValue: 'Deleted',
       reason: 'Removed bulk item from catalog',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.deleteBulkItem(item.id);
     notifyListeners();
     return null;
   }
@@ -2190,6 +2302,7 @@ class SahibController extends ChangeNotifier {
       afterValue: '${loc.code} · ${loc.city}',
       reason: 'Added new material centre',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.saveLocation(loc);
     notifyListeners();
     return null;
   }
@@ -2225,6 +2338,7 @@ class SahibController extends ChangeNotifier {
       afterValue: '${updated.name} (${updated.code})',
       reason: 'Updated material centre details',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.saveLocation(updated);
     notifyListeners();
     return null;
   }
@@ -2264,6 +2378,7 @@ class SahibController extends ChangeNotifier {
       afterValue: 'Deleted',
       reason: 'Removed material centre',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.deleteLocation(loc.id);
     notifyListeners();
     return null;
   }
@@ -2492,6 +2607,7 @@ class SahibController extends ChangeNotifier {
           ? 'Added supplier via GST fetch'
           : 'Manually added supplier',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.saveSupplier(sup);
     notifyListeners();
     return null;
   }
@@ -2574,6 +2690,7 @@ class SahibController extends ChangeNotifier {
           : updated.name,
       reason: 'Updated supplier master record',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.saveSupplier(updated);
     notifyListeners();
     return null;
   }
@@ -2593,6 +2710,7 @@ class SahibController extends ChangeNotifier {
       afterValue: 'Deleted',
       reason: 'Removed supplier from master list',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.deleteSupplier(sup.id);
     notifyListeners();
     return null;
   }
@@ -2619,6 +2737,7 @@ class SahibController extends ChangeNotifier {
       afterValue: '${updated.mode.label} · ${updated.formatNumber(tag: 'TAG')}',
       reason: 'Updated numbering series configuration',
     );
+    if (_cloudSignedIn) FirebaseSyncService.instance.saveNumberSeries(updated);
     notifyListeners();
     return null;
   }
@@ -2645,8 +2764,8 @@ class SahibController extends ChangeNotifier {
 
   String? setGstApiConfig({required String urlTemplate, required String apiKey}) {
     final user = _currentUser;
-    if (user == null || !user.role.canManageMasterData) {
-      return 'Only Admin or Manager can update GST API settings.';
+    if (user == null || user.role != UserRole.admin) {
+      return 'Only Admin can update GST API settings.';
     }
     final cleanUrl = urlTemplate.trim();
     if (cleanUrl.isNotEmpty &&

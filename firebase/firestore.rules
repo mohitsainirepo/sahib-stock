@@ -1,9 +1,77 @@
 rules_version = '2';
+
+// Assumed Data Model (Database: sahib-stock-db, Sahib Stock Android App):
+// - users/{uid}: uid (immutable == docId), name (1..100), email (<= 254, valid email),
+//   role ('admin'|'manager'|'storekeeper'|'auditor'), assignedLocationIds (list <= 50 unique),
+//   createdAt (opt timestamp == request.time on create), updatedAt (opt timestamp == request.time).
+// - locations/{locationId}: id (immutable == docId), name (2..120), code (1..30), type (1..80), city (<= 100), updatedAt (opt == request.time).
+// - suppliers/{supplierId}: id (immutable == docId), name (2..160), tradeName/gstin (empty or 15-char Indian GSTIN)/
+//   pan/stateCode/stateName/address/city/pincode/contactPerson/phone/email (empty or valid email)/notes, isGstVerified (opt bool), updatedAt.
+// - raw_materials/{itemId}: id (immutable == docId), code, name, category (enum), locationId, unit,
+//   defaultPackSize/defaultTareKg/minStock/systemStock (0..100000000), batchNo, supplier,
+//   expiryDate/lastCountedAt/updatedAt (opt timestamp), lastMovementId (opt string, required on storekeeper stock writes).
+// - bulk_items/{itemId}: id (immutable == docId), code, name, tankOrBayCode, containerType (enum), locationId, unit,
+//   capacity (> 0), densityKgPerL (> 0), litersPerCm (>= 0), dipChart (list <= 100),
+//   defaultContainerSize/minStock/systemStock (0..100000000), batchNo, expiryDate/lastCountedAt/updatedAt (opt timestamp),
+//   lastMovementId (opt string, required on storekeeper stock writes).
+// - documents/{docId}: id (immutable == docId), type ('mrn'|'transfer'|'productionIssue'), docNumber, locationId,
+//   destinationLocationId (required & != locationId iff type == 'transfer'; absent/null otherwise),
+//   partyOrLine, invoiceNo/vehicleNo/productionBatchNo (opt bounded), qcStatus (opt 'accepted'|'qcHold'),
+//   items (list 1..200), notes (<= 1000), createdByUid (== auth.uid), createdByName (matches userDoc.name),
+//   createdByRole (matches user role), createdAt (== request.time).
+// - raw_material_movements/{mvId} & bulk_movements/{mvId}: id (== docId), module locked to collection ('rawMaterial'|'bulk'),
+//   type ('mrn'|'transferOut'|'transferIn'|'outward'), locationId, itemId, itemName, quantity (> 0), unit,
+//   partyOrTarget, referenceNo, batchNo, notes, createdByUid (== auth.uid), createdByName (matches userDoc.name),
+//   createdByRole (matches user role), createdAt (== request.time), opt invoiceNo/vehicleNo/qcStatus/counterpartLocationId.
+// - approvals/{apId}: id (== docId), module ('rawMaterial'|'bulk'), locationId, itemId, itemName, unit,
+//   systemQty/physicalQty (0..100000000), calcBreakdown (list <= 50), reason (<= 500),
+//   requestedByUid (== auth.uid), requestedByName (matches userDoc.name), requestedByRole (matches user role),
+//   requestedAt (== request.time), status ('pending' on create; manager/admin -> 'approved'|'rejected' with reviewedByUid/Name/At).
+// - number_series/{seriesId}: type (valid 7-value enum == docId, immutable), mode ('auto'|'manual'), prefix, separator,
+//   includeTag (bool), dateFormat ('none'|'yyyy'|'yyMm'|'yyMmDd'), nextSequence (int 1..999999999), padding (int 2..6),
+//   suffix, allowOverride (bool), updatedAt (opt == request.time).
+// - audit_logs/{logId}: id (== docId), module, locationId, action, targetName, beforeValue, afterValue, reason,
+//   userId (== auth.uid), userName (matches userDoc.name), userRole (matches user role), timestamp (== request.time).
+// - settings/{settingId}: Admin-only non-secret config (gstApiUrlTemplate https only <= 300, gstLookupEnabled bool, companyName <= 160, updatedAt).
+//
+// Access Matrix (Root bootstrap admin: asmohitsaini@gmail.com with email_verified == true; multi-admin roles stored in users/{uid}):
+// - isActiveMember() = isManager() || isAuditor() || isAssignedStorekeeper() (assignedLocationIds.size() > 0).
+// - users: get: owner | admin; list: admin; create: admin or verified self-bootstrap storekeeper (empty locations);
+//   update: admin or owner (non-privileged fields); delete: admin.
+// - locations, suppliers: get/list: isActiveMember(); create/update/delete: manager/admin.
+// - raw_materials, bulk_items: get/list: active member with location access; create/delete: manager/admin;
+//   update: manager/admin (full) OR assigned storekeeper ONLY atomically coupled to a brand-new immutable movement ledger doc
+//   (`!exists && existsAfter` + exact `+qty`/`-qty` arithmetic check via `getAfter()`). Storekeepers CANNOT arbitrarily alter stock!
+// - documents: get/list: active member with source or destination location access; create: active staff+ in source location; update/delete: denied.
+// - raw_material_movements, bulk_movements: get/list: active member with location access; create: active staff+ in location; update/delete: denied.
+// - approvals: get/list: active member with location access; create: active staff+ pending (no review fields); update: manager/admin; delete: denied.
+// - number_series: get/list: isActiveMember(); create/delete: manager/admin; update: manager/admin or assigned storekeeper (nextSequence + 1 only).
+// - audit_logs: get/list: manager/admin | auditor | own userId; create: system self-service actions for active members OR inventory logs for assigned staff+/manager; update/delete: denied.
+// - settings: get/list/create/update/delete: admin only (no API keys stored here).
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isSignedIn() {
+    function isAuthenticated() {
       return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function isEmailVerified() {
+      return isAuthenticated() && request.auth.token.get('email_verified', false) == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isEmailVerified()
+        && request.auth.token.get('email', '') == 'asmohitsaini@gmail.com';
+    }
+
+    function hasUserDoc() {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
     function userDoc() {
@@ -11,90 +79,675 @@ service cloud.firestore {
     }
 
     function userRole() {
-      return userDoc().role;
+      return userDoc().get('role', '');
     }
 
     function isAdmin() {
-      return isSignedIn() && userRole() == 'admin';
+      return isBootstrapAdmin() || (hasUserDoc() && userRole() == 'admin');
     }
 
     function isManager() {
-      return isSignedIn() && (userRole() == 'admin' || userRole() == 'manager');
+      return isAdmin() || (hasUserDoc() && userRole() == 'manager');
+    }
+
+    function isAuditor() {
+      return hasUserDoc() && userRole() == 'auditor';
+    }
+
+    function isAssignedStorekeeper() {
+      return hasUserDoc()
+        && userRole() == 'storekeeper'
+        && userDoc().get('assignedLocationIds', []).size() > 0;
     }
 
     function isStaffOrAbove() {
-      return isSignedIn() && userRole() in ['admin', 'manager', 'storekeeper'];
+      return isManager() || isAssignedStorekeeper();
+    }
+
+    function isActiveMember() {
+      return isManager() || isAuditor() || isAssignedStorekeeper();
     }
 
     function hasLocationAccess(locationId) {
       return isManager()
-        || userRole() == 'auditor'
-        || (isSignedIn() && locationId in userDoc().assignedLocationIds);
+        || isAuditor()
+        || (isAssignedStorekeeper()
+          && locationId is string
+          && locationId in userDoc().get('assignedLocationIds', []));
     }
 
-    // Users & Roles
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptTimestamp(data, key) {
+      return !(key in data) || data[key] == null || data[key] is timestamp;
+    }
+
+    function isOptReqTime(data, key) {
+      return !(key in data) || data[key] == null || data[key] == request.time;
+    }
+
+    function isUnchangedOrReqTime(key) {
+      return (!(key in resource.data) && !(key in request.resource.data))
+        || !request.resource.data.diff(resource.data).affectedKeys().hasAny([key])
+        || ((key in request.resource.data) && request.resource.data[key] == request.time);
+    }
+
+    function isNonNegNum(val) {
+      return val is number && val >= 0 && val <= 100000000;
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 254
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isValidGstinOrEmpty(val) {
+      return val == ''
+        || (val is string
+          && val.size() == 15
+          && val.matches("^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$"));
+    }
+
+    function isValidUrlOrEmpty(val) {
+      return val == ''
+        || (val is string
+          && val.size() <= 300
+          && val.matches("^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/.*)?$"));
+    }
+
+    function roleMatchesCaller(claimedRole) {
+      return (isBootstrapAdmin() && !hasUserDoc() && claimedRole == 'admin')
+        || (hasUserDoc() && claimedRole == userRole());
+    }
+
+    function nameMatchesCaller(claimedName) {
+      return isNonEmptyStr(claimedName, 100)
+        && ((isBootstrapAdmin() && !hasUserDoc()) || claimedName == userDoc().get('name', ''));
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'assignedLocationIds'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'assignedLocationIds', 'createdAt', 'updatedAt'])
+        && isNonEmptyStr(data.uid, 128)
+        && isNonEmptyStr(data.name, 100)
+        && isValidEmail(data.email)
+        && data.role in ['admin', 'manager', 'storekeeper', 'auditor']
+        && data.assignedLocationIds is list
+        && data.assignedLocationIds.size() <= 50
+        && data.assignedLocationIds.toSet().size() == data.assignedLocationIds.size()
+        && isOptTimestamp(data, 'createdAt')
+        && isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidLocation(data) {
+      return data.keys().hasAll(['id', 'name', 'code', 'type', 'city'])
+        && data.keys().hasOnly(['id', 'name', 'code', 'type', 'city', 'updatedAt'])
+        && isNonEmptyStr(data.id, 60)
+        && isStr(data.name, 120) && data.name.size() >= 2
+        && isNonEmptyStr(data.code, 30)
+        && isNonEmptyStr(data.type, 80)
+        && isStr(data.city, 100)
+        && isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['id', 'name'])
+        && data.keys().hasOnly([
+          'id', 'name', 'tradeName', 'gstin', 'pan', 'stateCode', 'stateName',
+          'address', 'city', 'pincode', 'contactPerson', 'phone', 'email',
+          'notes', 'isGstVerified', 'updatedAt'
+        ])
+        && isNonEmptyStr(data.id, 60)
+        && isStr(data.name, 160) && data.name.size() >= 2
+        && isOptStr(data, 'tradeName', 160)
+        && (!('gstin' in data) || data.gstin == null || isValidGstinOrEmpty(data.gstin))
+        && isOptStr(data, 'pan', 10)
+        && isOptStr(data, 'stateCode', 2)
+        && isOptStr(data, 'stateName', 60)
+        && isOptStr(data, 'address', 300)
+        && isOptStr(data, 'city', 80)
+        && isOptStr(data, 'pincode', 10)
+        && isOptStr(data, 'contactPerson', 100)
+        && isOptStr(data, 'phone', 30)
+        && (!('email' in data) || data.email == null || data.email == '' || isValidEmail(data.email))
+        && isOptStr(data, 'notes', 500)
+        && (!('isGstVerified' in data) || data.isGstVerified is bool)
+        && isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidRawMaterial(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'category', 'locationId', 'unit',
+          'defaultPackSize', 'defaultTareKg', 'minStock', 'systemStock',
+          'batchNo', 'supplier'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'name', 'category', 'locationId', 'unit',
+          'defaultPackSize', 'defaultTareKg', 'minStock', 'systemStock',
+          'batchNo', 'supplier', 'expiryDate', 'lastCountedAt', 'updatedAt',
+          'lastMovementId'
+        ])
+        && isNonEmptyStr(data.id, 60)
+        && isNonEmptyStr(data.code, 40)
+        && isNonEmptyStr(data.name, 160)
+        && data.category in ['technical', 'solvent', 'emulsifier', 'filler', 'additive', 'packaging']
+        && isNonEmptyStr(data.locationId, 60)
+        && isNonEmptyStr(data.unit, 20)
+        && isNonNegNum(data.defaultPackSize)
+        && isNonNegNum(data.defaultTareKg)
+        && isNonNegNum(data.minStock)
+        && isNonNegNum(data.systemStock)
+        && isStr(data.batchNo, 60)
+        && isStr(data.supplier, 160)
+        && isOptTimestamp(data, 'expiryDate')
+        && isOptTimestamp(data, 'lastCountedAt')
+        && isOptTimestamp(data, 'updatedAt')
+        && isOptStr(data, 'lastMovementId', 60);
+    }
+
+    function isValidBulkItem(data) {
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'tankOrBayCode', 'containerType', 'locationId',
+          'unit', 'capacity', 'densityKgPerL', 'litersPerCm', 'dipChart',
+          'defaultContainerSize', 'minStock', 'systemStock', 'batchNo'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'name', 'tankOrBayCode', 'containerType', 'locationId',
+          'unit', 'capacity', 'densityKgPerL', 'litersPerCm', 'dipChart',
+          'defaultContainerSize', 'minStock', 'systemStock', 'batchNo',
+          'expiryDate', 'lastCountedAt', 'updatedAt', 'lastMovementId'
+        ])
+        && isNonEmptyStr(data.id, 60)
+        && isNonEmptyStr(data.code, 40)
+        && isNonEmptyStr(data.name, 160)
+        && isNonEmptyStr(data.tankOrBayCode, 40)
+        && data.containerType in ['tank', 'ibc', 'drum', 'silo', 'loose']
+        && isNonEmptyStr(data.locationId, 60)
+        && isNonEmptyStr(data.unit, 20)
+        && data.capacity is number && data.capacity > 0 && data.capacity <= 100000000
+        && data.densityKgPerL is number && data.densityKgPerL > 0 && data.densityKgPerL <= 100
+        && isNonNegNum(data.litersPerCm)
+        && data.dipChart is list && data.dipChart.size() <= 100
+        && isNonNegNum(data.defaultContainerSize)
+        && isNonNegNum(data.minStock)
+        && isNonNegNum(data.systemStock)
+        && isStr(data.batchNo, 60)
+        && isOptTimestamp(data, 'expiryDate')
+        && isOptTimestamp(data, 'lastCountedAt')
+        && isOptTimestamp(data, 'updatedAt')
+        && isOptStr(data, 'lastMovementId', 60);
+    }
+
+    function isValidDocumentDest(data) {
+      return (data.type == 'transfer'
+          && ('destinationLocationId' in data)
+          && isNonEmptyStr(data.destinationLocationId, 60)
+          && data.destinationLocationId != data.locationId)
+        || (data.type != 'transfer'
+          && (!('destinationLocationId' in data) || data.destinationLocationId == null));
+    }
+
+    function isValidDocument(data) {
+      return data.keys().hasAll([
+          'id', 'type', 'docNumber', 'locationId', 'partyOrLine', 'items',
+          'notes', 'createdByUid', 'createdByName', 'createdByRole', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'type', 'docNumber', 'locationId', 'destinationLocationId',
+          'partyOrLine', 'invoiceNo', 'vehicleNo', 'productionBatchNo',
+          'qcStatus', 'items', 'notes', 'createdByUid', 'createdByName',
+          'createdByRole', 'createdAt'
+        ])
+        && isNonEmptyStr(data.id, 60)
+        && data.type in ['mrn', 'transfer', 'productionIssue']
+        && isNonEmptyStr(data.docNumber, 60)
+        && isNonEmptyStr(data.locationId, 60)
+        && isValidDocumentDest(data)
+        && isStr(data.partyOrLine, 160)
+        && isOptStr(data, 'invoiceNo', 60)
+        && isOptStr(data, 'vehicleNo', 40)
+        && isOptStr(data, 'productionBatchNo', 60)
+        && (!('qcStatus' in data) || data.qcStatus == null || data.qcStatus in ['accepted', 'qcHold'])
+        && (data.type == 'mrn' || !('qcStatus' in data) || data.qcStatus == null)
+        && (data.type == 'productionIssue' || !('productionBatchNo' in data) || data.productionBatchNo == null)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 200
+        && data.items[0] is map
+        && isStr(data.notes, 1000)
+        && data.createdByUid == request.auth.uid
+        && nameMatchesCaller(data.createdByName)
+        && roleMatchesCaller(data.createdByRole)
+        && data.createdAt == request.time;
+    }
+
+    function isValidMovementCounterpart(data) {
+      return (data.type in ['transferOut', 'transferIn']
+          && ('counterpartLocationId' in data)
+          && isNonEmptyStr(data.counterpartLocationId, 60)
+          && data.counterpartLocationId != data.locationId)
+        || (!(data.type in ['transferOut', 'transferIn'])
+          && (!('counterpartLocationId' in data) || data.counterpartLocationId == null));
+    }
+
+    function isValidMovement(data, expectedModule) {
+      return data.keys().hasAll([
+          'id', 'module', 'type', 'locationId', 'itemId', 'itemName',
+          'quantity', 'unit', 'partyOrTarget', 'referenceNo', 'batchNo',
+          'notes', 'createdByUid', 'createdByName', 'createdByRole', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'module', 'type', 'locationId', 'itemId', 'itemName',
+          'quantity', 'unit', 'partyOrTarget', 'referenceNo', 'batchNo',
+          'notes', 'createdByUid', 'createdByName', 'createdByRole', 'createdAt',
+          'invoiceNo', 'vehicleNo', 'qcStatus', 'counterpartLocationId'
+        ])
+        && isNonEmptyStr(data.id, 60)
+        && data.module == expectedModule
+        && data.type in ['mrn', 'transferOut', 'transferIn', 'outward']
+        && isNonEmptyStr(data.locationId, 60)
+        && isNonEmptyStr(data.itemId, 60)
+        && isNonEmptyStr(data.itemName, 160)
+        && data.quantity is number && data.quantity > 0 && data.quantity <= 100000000
+        && isNonEmptyStr(data.unit, 20)
+        && isStr(data.partyOrTarget, 160)
+        && isNonEmptyStr(data.referenceNo, 60)
+        && isStr(data.batchNo, 60)
+        && isStr(data.notes, 1000)
+        && data.createdByUid == request.auth.uid
+        && nameMatchesCaller(data.createdByName)
+        && roleMatchesCaller(data.createdByRole)
+        && data.createdAt == request.time
+        && isOptStr(data, 'invoiceNo', 60)
+        && isOptStr(data, 'vehicleNo', 40)
+        && (!('qcStatus' in data) || data.qcStatus == null || data.qcStatus in ['accepted', 'qcHold'])
+        && (data.type == 'mrn' || !('qcStatus' in data) || data.qcStatus == null)
+        && isValidMovementCounterpart(data);
+    }
+
+    function isValidApproval(data) {
+      return data.keys().hasAll([
+          'id', 'module', 'locationId', 'itemId', 'itemName', 'unit',
+          'systemQty', 'physicalQty', 'calcBreakdown', 'reason',
+          'requestedByUid', 'requestedByName', 'requestedByRole',
+          'requestedAt', 'status'
+        ])
+        && data.keys().hasOnly([
+          'id', 'module', 'locationId', 'itemId', 'itemName', 'unit',
+          'systemQty', 'physicalQty', 'calcBreakdown', 'reason',
+          'requestedByUid', 'requestedByName', 'requestedByRole',
+          'requestedAt', 'status', 'reviewedByUid', 'reviewedByName',
+          'reviewedAt', 'reviewNote'
+        ])
+        && isNonEmptyStr(data.id, 60)
+        && data.module in ['rawMaterial', 'bulk']
+        && isNonEmptyStr(data.locationId, 60)
+        && isNonEmptyStr(data.itemId, 60)
+        && isNonEmptyStr(data.itemName, 160)
+        && isNonEmptyStr(data.unit, 20)
+        && isNonNegNum(data.systemQty)
+        && isNonNegNum(data.physicalQty)
+        && data.calcBreakdown is list && data.calcBreakdown.size() <= 50
+        && isStr(data.reason, 500)
+        && isNonEmptyStr(data.requestedByUid, 128)
+        && isNonEmptyStr(data.requestedByName, 100)
+        && isNonEmptyStr(data.requestedByRole, 40)
+        && data.requestedAt is timestamp
+        && data.status in ['pending', 'approved', 'rejected']
+        && isOptStr(data, 'reviewedByUid', 128)
+        && isOptStr(data, 'reviewedByName', 100)
+        && isOptTimestamp(data, 'reviewedAt')
+        && isOptStr(data, 'reviewNote', 500);
+    }
+
+    function isValidNumberSeries(data) {
+      return data.keys().hasAll([
+          'type', 'mode', 'prefix', 'separator', 'includeTag',
+          'dateFormat', 'nextSequence', 'padding', 'suffix', 'allowOverride'
+        ])
+        && data.keys().hasOnly([
+          'type', 'mode', 'prefix', 'separator', 'includeTag',
+          'dateFormat', 'nextSequence', 'padding', 'suffix', 'allowOverride',
+          'updatedAt'
+        ])
+        && data.type in ['rawSku', 'bulkSku', 'rawBatch', 'productionBatch', 'mrn', 'transfer', 'productionIssue']
+        && data.mode in ['auto', 'manual']
+        && isStr(data.prefix, 20)
+        && isStr(data.separator, 5)
+        && data.includeTag is bool
+        && data.dateFormat in ['none', 'yyyy', 'yyMm', 'yyMmDd']
+        && data.nextSequence is int && data.nextSequence >= 1 && data.nextSequence <= 999999999
+        && data.padding is int && data.padding >= 2 && data.padding <= 6
+        && isStr(data.suffix, 20)
+        && data.allowOverride is bool
+        && isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'module', 'locationId', 'action', 'targetName',
+          'beforeValue', 'afterValue', 'reason', 'userId',
+          'userName', 'userRole', 'timestamp'
+        ])
+        && data.keys().hasOnly([
+          'id', 'module', 'locationId', 'action', 'targetName',
+          'beforeValue', 'afterValue', 'reason', 'userId',
+          'userName', 'userRole', 'timestamp'
+        ])
+        && isNonEmptyStr(data.id, 60)
+        && data.module in ['rawMaterial', 'bulk', 'system']
+        && isNonEmptyStr(data.locationId, 60)
+        && isNonEmptyStr(data.action, 60)
+        && isStr(data.targetName, 160)
+        && isStr(data.beforeValue, 200)
+        && isStr(data.afterValue, 200)
+        && isStr(data.reason, 500)
+        && data.userId == request.auth.uid
+        && nameMatchesCaller(data.userName)
+        && roleMatchesCaller(data.userRole)
+        && data.timestamp == request.time;
+    }
+
+    function isValidSetting(data) {
+      return data.keys().hasOnly(['gstApiUrlTemplate', 'gstLookupEnabled', 'companyName', 'updatedAt'])
+        && (!('gstApiUrlTemplate' in data) || data.gstApiUrlTemplate == null || isValidUrlOrEmpty(data.gstApiUrlTemplate))
+        && (!('gstLookupEnabled' in data) || data.gstLookupEnabled is bool)
+        && isOptStr(data, 'companyName', 160)
+        && isOptTimestamp(data, 'updatedAt');
+    }
+
+    // Users & Roles (User management UI is Admin-only)
     match /users/{uid} {
-      allow read: if isSignedIn() && (request.auth.uid == uid || isManager());
-      allow create, update, delete: if isAdmin();
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidUser(request.resource.data)
+        && request.resource.data.uid == uid
+        && isOptReqTime(request.resource.data, 'createdAt')
+        && isOptReqTime(request.resource.data, 'updatedAt')
+        && (
+          isAdmin()
+          || (
+            isOwner(uid)
+            && isEmailVerified()
+            && request.resource.data.role == 'storekeeper'
+            && request.resource.data.assignedLocationIds.size() == 0
+            && request.resource.data.email == request.auth.token.get('email', '')
+          )
+        );
+      allow update: if isValidUser(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'createdAt'])
+        && isUnchangedOrReqTime('updatedAt')
+        && (
+          isAdmin()
+          || (isOwner(uid) && areImmutableFieldsUnchanged(['role', 'email', 'assignedLocationIds']))
+        );
+      allow delete: if isAdmin();
     }
 
-    // Locations / Plants / Godowns
+    // Material Centres / Locations
     match /locations/{locationId} {
-      allow read: if isSignedIn();
-      allow write: if isAdmin();
+      allow get, list: if isActiveMember();
+      allow create: if isManager()
+        && isValidLocation(request.resource.data)
+        && request.resource.data.id == locationId
+        && isOptReqTime(request.resource.data, 'updatedAt');
+      allow update: if isManager()
+        && isValidLocation(request.resource.data)
+        && areImmutableFieldsUnchanged(['id'])
+        && isUnchangedOrReqTime('updatedAt');
+      allow delete: if isManager();
     }
 
-    // SEPARATE Collection: Raw Materials (Technical, Solvent, Emulsifier, Filler, Additive, Packaging)
+    // Suppliers (GST / Unregistered — restricted to active members only)
+    match /suppliers/{supplierId} {
+      allow get, list: if isActiveMember();
+      allow create: if isManager()
+        && isValidSupplier(request.resource.data)
+        && request.resource.data.id == supplierId
+        && isOptReqTime(request.resource.data, 'updatedAt');
+      allow update: if isManager()
+        && isValidSupplier(request.resource.data)
+        && areImmutableFieldsUnchanged(['id'])
+        && isUnchangedOrReqTime('updatedAt');
+      allow delete: if isManager();
+    }
+
+    function isApproxEqual(a, b) {
+      return (a - b) < 0.0001 && (b - a) < 0.0001;
+    }
+
+    function isAcceptedOrNoQc(mv) {
+      return !('qcStatus' in mv) || mv.qcStatus == null || mv.qcStatus == 'accepted';
+    }
+
+    function matchesMovementFields(mv, itemId, locId) {
+      return mv.itemId == itemId
+        && mv.locationId == locId
+        && mv.unit == resource.data.unit
+        && mv.createdByUid == request.auth.uid
+        && (
+          (mv.type in ['mrn', 'transferIn']
+            && isAcceptedOrNoQc(mv)
+            && isApproxEqual(request.resource.data.systemStock, resource.data.systemStock + mv.quantity)
+            && request.resource.data.batchNo == mv.batchNo)
+          || (mv.type in ['transferOut', 'outward']
+            && isApproxEqual(request.resource.data.systemStock, resource.data.systemStock - mv.quantity)
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['batchNo']))
+        );
+    }
+
+    function matchesNewMovement(collectionName, itemId, locId) {
+      let mvId = request.resource.data.get('lastMovementId', '');
+      return isNonEmptyStr(mvId, 60)
+        && !exists(/databases/$(database)/documents/$(collectionName)/$(mvId))
+        && existsAfter(/databases/$(database)/documents/$(collectionName)/$(mvId))
+        && matchesMovementFields(getAfter(/databases/$(database)/documents/$(collectionName)/$(mvId)).data, itemId, locId);
+    }
+
+    function movementMatchesItem(collectionName, mv, movementId) {
+      let itemPath = /databases/$(database)/documents/$(collectionName)/$(mv.itemId);
+      return (exists(itemPath)
+          && get(itemPath).data.locationId == mv.locationId
+          && get(itemPath).data.unit == mv.unit
+          && (
+            (mv.type == 'mrn' && !isAcceptedOrNoQc(mv))
+            || getAfter(itemPath).data.get('lastMovementId', '') == movementId
+          ))
+        || (mv.type == 'transferIn'
+          && isManager()
+          && !exists(itemPath)
+          && existsAfter(itemPath)
+          && getAfter(itemPath).data.locationId == mv.locationId
+          && getAfter(itemPath).data.unit == mv.unit);
+    }
+
+    // Separate Collection: Raw Materials
     match /raw_materials/{itemId} {
-      allow read: if hasLocationAccess(resource.data.locationId);
-      allow create: if isManager();
-      // Stock updates allowed only by staff/managers in assigned locations
-      allow update: if isStaffOrAbove() && hasLocationAccess(resource.data.locationId);
-      allow delete: if isAdmin();
+      allow get, list: if isActiveMember() && hasLocationAccess(resource.data.locationId);
+      allow create: if isManager()
+        && isValidRawMaterial(request.resource.data)
+        && request.resource.data.id == itemId
+        && isOptReqTime(request.resource.data, 'updatedAt');
+      allow update: if isValidRawMaterial(request.resource.data)
+        && areImmutableFieldsUnchanged(['id'])
+        && isUnchangedOrReqTime('updatedAt')
+        && (
+          isManager()
+          || (
+            isAssignedStorekeeper()
+            && hasLocationAccess(resource.data.locationId)
+            && isUnchangedOrReqTime('lastCountedAt')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['systemStock', 'batchNo', 'lastCountedAt', 'updatedAt', 'lastMovementId'])
+            && matchesNewMovement('raw_material_movements', itemId, resource.data.locationId)
+          )
+        );
+      allow delete: if isManager();
     }
 
-    // SEPARATE Collection: Bulk Stock (Tanks, IBC Totes, Drums, Silos)
+    // Separate Collection: Bulk Stock (Tanks, IBC Totes, Drums, Silos)
     match /bulk_items/{itemId} {
-      allow read: if hasLocationAccess(resource.data.locationId);
-      allow create: if isManager();
-      allow update: if isStaffOrAbove() && hasLocationAccess(resource.data.locationId);
-      allow delete: if isAdmin();
+      allow get, list: if isActiveMember() && hasLocationAccess(resource.data.locationId);
+      allow create: if isManager()
+        && isValidBulkItem(request.resource.data)
+        && request.resource.data.id == itemId
+        && isOptReqTime(request.resource.data, 'updatedAt');
+      allow update: if isValidBulkItem(request.resource.data)
+        && areImmutableFieldsUnchanged(['id'])
+        && isUnchangedOrReqTime('updatedAt')
+        && (
+          isManager()
+          || (
+            isAssignedStorekeeper()
+            && hasLocationAccess(resource.data.locationId)
+            && isUnchangedOrReqTime('lastCountedAt')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['systemStock', 'batchNo', 'lastCountedAt', 'updatedAt', 'lastMovementId'])
+            && matchesNewMovement('bulk_movements', itemId, resource.data.locationId)
+          )
+        );
+      allow delete: if isManager();
     }
 
-    // Movements (Inward / Outward) for both Raw Material and Bulk — immutable after creation
+    // Multi-item Vouchers (MRN, Stock Transfer, Production Issue) — immutable
+    match /documents/{docId} {
+      allow get, list: if isActiveMember()
+        && (
+          hasLocationAccess(resource.data.locationId)
+          || ('destinationLocationId' in resource.data
+            && resource.data.destinationLocationId is string
+            && hasLocationAccess(resource.data.destinationLocationId))
+        );
+      allow create: if isStaffOrAbove()
+        && isValidDocument(request.resource.data)
+        && request.resource.data.id == docId
+        && hasLocationAccess(request.resource.data.locationId)
+        && (request.resource.data.type != 'transfer'
+          || hasLocationAccess(request.resource.data.destinationLocationId));
+      allow update, delete: if false;
+    }
+
+    // Immutable Raw Material & Bulk movement ledgers (module locked & two-sided coupled)
     match /raw_material_movements/{movementId} {
-      allow read: if hasLocationAccess(resource.data.locationId);
-      allow create: if isStaffOrAbove() && hasLocationAccess(request.resource.data.locationId);
+      allow get, list: if isActiveMember() && hasLocationAccess(resource.data.locationId);
+      allow create: if isStaffOrAbove()
+        && isValidMovement(request.resource.data, 'rawMaterial')
+        && request.resource.data.id == movementId
+        && hasLocationAccess(request.resource.data.locationId)
+        && (!(request.resource.data.type in ['transferOut', 'transferIn'])
+          || hasLocationAccess(request.resource.data.counterpartLocationId))
+        && movementMatchesItem('raw_materials', request.resource.data, movementId);
       allow update, delete: if false;
     }
 
     match /bulk_movements/{movementId} {
-      allow read: if hasLocationAccess(resource.data.locationId);
-      allow create: if isStaffOrAbove() && hasLocationAccess(request.resource.data.locationId);
+      allow get, list: if isActiveMember() && hasLocationAccess(resource.data.locationId);
+      allow create: if isStaffOrAbove()
+        && isValidMovement(request.resource.data, 'bulk')
+        && request.resource.data.id == movementId
+        && hasLocationAccess(request.resource.data.locationId)
+        && (!(request.resource.data.type in ['transferOut', 'transferIn'])
+          || hasLocationAccess(request.resource.data.counterpartLocationId))
+        && movementMatchesItem('bulk_items', request.resource.data, movementId);
       allow update, delete: if false;
     }
 
-    // Variance Approval Requests — Staff submit, ONLY Admin/Manager approve/reject
+    // Variance Approvals — active staff submit pending; Manager/Admin approve/reject
     match /approvals/{approvalId} {
-      allow read: if hasLocationAccess(resource.data.locationId);
+      allow get, list: if isActiveMember() && hasLocationAccess(resource.data.locationId);
       allow create: if isStaffOrAbove()
+        && isValidApproval(request.resource.data)
+        && request.resource.data.id == approvalId
         && hasLocationAccess(request.resource.data.locationId)
-        && request.resource.data.status == 'pending';
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requestedByUid == request.auth.uid
+        && nameMatchesCaller(request.resource.data.requestedByName)
+        && roleMatchesCaller(request.resource.data.requestedByRole)
+        && request.resource.data.requestedAt == request.time
+        && !request.resource.data.keys().hasAny(['reviewedByUid', 'reviewedByName', 'reviewedAt', 'reviewNote']);
       allow update: if isManager()
+        && isValidApproval(request.resource.data)
         && resource.data.status == 'pending'
-        && request.resource.data.status in ['approved', 'rejected'];
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.keys().hasAll(['reviewedByUid', 'reviewedByName', 'reviewedAt'])
+        && request.resource.data.reviewedByUid == request.auth.uid
+        && nameMatchesCaller(request.resource.data.reviewedByName)
+        && request.resource.data.reviewedAt == request.time
+        && areImmutableFieldsUnchanged([
+          'id', 'module', 'locationId', 'itemId', 'itemName', 'unit',
+          'systemQty', 'physicalQty', 'calcBreakdown', 'reason',
+          'requestedByUid', 'requestedByName', 'requestedByRole', 'requestedAt'
+        ]);
       allow delete: if false;
     }
 
-    // Tamper-Proof Immutable Audit Trail (Append-only for EVERYONE)
+    // Auto / Manual Number Series configuration
+    match /number_series/{seriesId} {
+      allow get, list: if isActiveMember();
+      allow create: if isManager()
+        && isValidNumberSeries(request.resource.data)
+        && request.resource.data.type == seriesId
+        && isOptReqTime(request.resource.data, 'updatedAt');
+      allow update: if isValidNumberSeries(request.resource.data)
+        && areImmutableFieldsUnchanged(['type'])
+        && isUnchangedOrReqTime('updatedAt')
+        && (
+          isManager()
+          || (
+            isAssignedStorekeeper()
+            && resource.data.mode == 'auto'
+            && seriesId in ['mrn', 'transfer', 'productionIssue', 'rawBatch', 'productionBatch']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nextSequence', 'updatedAt'])
+            && request.resource.data.nextSequence == resource.data.nextSequence + 1
+          )
+        );
+      allow delete: if isManager();
+    }
+
+    // Append-only Immutable Audit Trail
     match /audit_logs/{logId} {
-      allow read: if isManager()
-        || userRole() == 'auditor'
-        || (isSignedIn() && resource.data.userId == request.auth.uid);
-      allow create: if isSignedIn()
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.timestamp == request.time;
+      allow get, list: if isActiveMember()
+        && (
+          isManager()
+          || isAuditor()
+          || resource.data.userId == request.auth.uid
+        );
+      allow create: if isActiveMember()
+        && request.resource.data.id == logId
+        && isValidAuditLog(request.resource.data)
+        && (
+          (isManager() && (request.resource.data.locationId == 'all' || hasLocationAccess(request.resource.data.locationId)))
+          || (isAssignedStorekeeper()
+            && request.resource.data.locationId != 'all'
+            && hasLocationAccess(request.resource.data.locationId))
+          || (request.resource.data.module == 'system'
+            && request.resource.data.locationId == 'all'
+            && request.resource.data.action in ['USER_SIGNED_IN', 'USER_SIGNED_OUT', 'PROFILE_UPDATED'])
+        );
       allow update, delete: if false;
+    }
+
+    // Admin-only non-secret workspace settings (never store API keys here)
+    match /settings/{settingId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidSetting(request.resource.data)
+        && isOptReqTime(request.resource.data, 'updatedAt');
+      allow update: if isAdmin()
+        && isValidSetting(request.resource.data)
+        && isUnchangedOrReqTime('updatedAt');
+      allow delete: if isAdmin();
     }
   }
 }

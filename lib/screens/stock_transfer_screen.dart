@@ -117,7 +117,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
     final pal = context.palette;
     final sources = ctrl.accessibleLocations;
     final destinations =
-        ctrl.allLocations.where((l) => l.id != _sourceId).toList();
+        ctrl.accessibleLocations.where((l) => l.id != _sourceId).toList();
 
     return Scaffold(
       appBar: AppBar(title: const Text('New Stock Transfer')),
@@ -164,7 +164,7 @@ class _StockTransferScreenState extends State<StockTransferScreen> {
                               _sourceId = v;
                               _lines.clear();
                               if (_destinationId == v) {
-                                final alt = ctrl.allLocations
+                                final alt = ctrl.accessibleLocations
                                     .where((l) => l.id != v)
                                     .toList();
                                 _destinationId =
