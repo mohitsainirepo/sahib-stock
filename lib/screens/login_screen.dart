@@ -12,12 +12,11 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController(text: 'admin@sahib.com');
-  final _passwordController = TextEditingController(text: 'password123');
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _obscurePassword = true;
   bool _submitting = false;
   bool _googleLoading = false;
-  bool _usedDemoChip = false;
   String? _errorText;
   String? _infoText;
 
@@ -29,6 +28,8 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    final ctrl = SahibScope.of(context);
+    ctrl.clearAuthNotice();
     setState(() {
       _errorText = null;
       _infoText = null;
@@ -39,28 +40,24 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    final ctrl = SahibScope.of(context);
     final email = _emailController.text.trim();
     final password = _passwordController.text;
-    final isDemoEmail = ctrl.demoUsers.any(
-      (u) => u.email.toLowerCase() == email.toLowerCase(),
-    );
 
-    if (ctrl.isFirebaseReady && !_usedDemoChip && !isDemoEmail) {
-      final error = await ctrl.signInWithFirebase(
-        email: email,
-        password: password,
-      );
+    if (!ctrl.isFirebaseReady) {
       if (mounted) {
         setState(() {
           _submitting = false;
-          _errorText = error;
+          _errorText =
+              'Authentication service is unavailable. Check your internet connection and restart the app.';
         });
       }
       return;
     }
 
-    final error = ctrl.signIn(email: email, password: password);
+    final error = await ctrl.signInWithFirebase(
+      email: email,
+      password: password,
+    );
     if (mounted) {
       setState(() {
         _submitting = false;
@@ -158,22 +155,11 @@ class _LoginScreenState extends State<LoginScreen> {
       _emailController.text = createdEmail;
       _passwordController.clear();
       setState(() {
-        _usedDemoChip = false;
         _errorText = null;
         _infoText =
             'Verification email sent to $createdEmail. Verify your email, then sign in.';
       });
     }
-  }
-
-  void _fillDemo(String email, String password) {
-    _emailController.text = email;
-    _passwordController.text = password;
-    setState(() {
-      _usedDemoChip = true;
-      _errorText = null;
-      _infoText = null;
-    });
   }
 
   @override
@@ -311,9 +297,6 @@ class _LoginScreenState extends State<LoginScreen> {
                                 TextFormField(
                                   controller: _emailController,
                                   keyboardType: TextInputType.emailAddress,
-                                  onChanged: (_) {
-                                    if (_usedDemoChip) _usedDemoChip = false;
-                                  },
                                   decoration: const InputDecoration(
                                     labelText: 'Email Address',
                                     prefixIcon: Icon(Icons.email_outlined),
@@ -364,7 +347,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     child: const Text('Forgot Password?'),
                                   ),
                                 ),
-                                if (_errorText != null) ...[
+                                if ((_errorText ?? ctrl.authNotice) != null) ...[
                                   const SizedBox(height: 4),
                                   Container(
                                     padding: const EdgeInsets.all(10),
@@ -373,7 +356,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Text(
-                                      _errorText!,
+                                      (_errorText ?? ctrl.authNotice)!,
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w600,
@@ -464,30 +447,6 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        'Demo Accounts (Offline · password123)',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: pal.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.center,
-                        children: ctrl.demoUsers.map((user) {
-                          return ActionChip(
-                            avatar: const Icon(Icons.badge_outlined, size: 15),
-                            label: Text(user.role.label),
-                            onPressed: () =>
-                                _fillDemo(user.email, user.password),
-                          );
-                        }).toList(),
                       ),
                     ],
                   ),

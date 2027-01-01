@@ -11,18 +11,34 @@ import '../models/enums.dart';
 import 'seed_data.dart';
 
 class SahibController extends ChangeNotifier {
-  SahibController() {
-    _locations = List.of(SeedData.locations);
-    _suppliers = List.of(SeedData.suppliers);
-    _numberSeries = Map.of(SeedData.defaultNumberSeries);
-    _users = List.of(SeedData.users);
-    _rawMaterials = List.of(SeedData.rawMaterials);
-    _bulkItems = List.of(SeedData.bulkItems);
-    _movements = List.of(SeedData.movements);
-    _documents = List.of(SeedData.documents);
-    _approvals = List.of(SeedData.approvals);
-    _auditLogs = List.of(SeedData.auditLogs);
+  SahibController({this.useDemoData = false}) {
+    if (useDemoData) {
+      _locations = List.of(SeedData.locations);
+      _suppliers = List.of(SeedData.suppliers);
+      _numberSeries = Map.of(SeedData.defaultNumberSeries);
+      _users = List.of(SeedData.users);
+      _rawMaterials = List.of(SeedData.rawMaterials);
+      _bulkItems = List.of(SeedData.bulkItems);
+      _movements = List.of(SeedData.movements);
+      _documents = List.of(SeedData.documents);
+      _approvals = List.of(SeedData.approvals);
+      _auditLogs = List.of(SeedData.auditLogs);
+    } else {
+      _locations = [];
+      _suppliers = [];
+      _numberSeries = Map.of(SeedData.defaultNumberSeries);
+      _users = [];
+      _rawMaterials = [];
+      _bulkItems = [];
+      _movements = [];
+      _documents = [];
+      _approvals = [];
+      _auditLogs = [];
+    }
   }
+
+  /// Enabled only in automated unit/widget tests. Production builds always use `false`.
+  final bool useDemoData;
 
   late List<StockLocation> _locations;
   late List<Supplier> _suppliers;
@@ -39,6 +55,8 @@ class SahibController extends ChangeNotifier {
   String? _selectedLocationId; // null means 'All accessible locations'
   int _idCounter = 200;
   bool _cloudSignedIn = false;
+  bool _isRestoringSession = false;
+  String? _authNotice;
   DateTime? _lastSyncedAt;
 
   // Theme & app customisation settings
@@ -52,6 +70,8 @@ class SahibController extends ChangeNotifier {
 
   AppUser? get currentUser => _currentUser;
   bool get isAuthenticated => _currentUser != null;
+  bool get isRestoringSession => _isRestoringSession;
+  String? get authNotice => _authNotice;
   String? get selectedLocationId => _selectedLocationId;
   bool get isFirebaseReady => FirebaseSyncService.instance.isReady;
   bool get isCloudSignedIn => _cloudSignedIn;
@@ -61,6 +81,12 @@ class SahibController extends ChangeNotifier {
   String get cloudProjectId => FirebaseSyncService.instance.projectId;
   String get cloudDatabaseId => FirebaseSyncService.instance.databaseId;
   String get cloudRegion => FirebaseSyncService.instance.region;
+
+  void clearAuthNotice() {
+    if (_authNotice == null) return;
+    _authNotice = null;
+    notifyListeners();
+  }
 
   ThemeMode get themeMode => _themeMode;
   AccentPreset get accentPreset => _accentPreset;
@@ -195,6 +221,9 @@ class SahibController extends ChangeNotifier {
     _currentUser = updated;
     final idx = _users.indexWhere((u) => u.id == user.id);
     if (idx != -1) _users[idx] = updated;
+    if (_cloudSignedIn) {
+      FirebaseSyncService.instance.updateMyDisplayName(trimmed);
+    }
 
     _appendAudit(
       module: StockModule.system,
@@ -342,10 +371,34 @@ class SahibController extends ChangeNotifier {
     return 'Invalid email or password.';
   }
 
+  Future<void> restoreSession() async {
+    if (!isFirebaseReady) return;
+    if (FirebaseSyncService.instance.currentFirebaseUser == null) return;
+    _isRestoringSession = true;
+    notifyListeners();
+    try {
+      final result = await FirebaseSyncService.instance.restoreCurrentUser();
+      if (result.user != null) {
+        _authNotice = null;
+        await _finishCloudSignIn(
+          result.user!,
+          reason: 'Session restored automatically',
+          logSignIn: false,
+        );
+      } else if (result.error != null) {
+        _authNotice = result.error;
+      }
+    } finally {
+      _isRestoringSession = false;
+      notifyListeners();
+    }
+  }
+
   Future<String?> signInWithFirebase({
     required String email,
     required String password,
   }) async {
+    _authNotice = null;
     final result = await FirebaseSyncService.instance.signInWithEmail(
       email: email,
       password: password,
@@ -361,6 +414,7 @@ class SahibController extends ChangeNotifier {
   }
 
   Future<String?> signInWithGoogle() async {
+    _authNotice = null;
     final result = await FirebaseSyncService.instance.signInWithGoogle();
     if (result.error != null || result.user == null) {
       return result.error ?? 'Google sign-in failed.';
@@ -375,6 +429,7 @@ class SahibController extends ChangeNotifier {
   Future<void> _finishCloudSignIn(
     AppUser user, {
     required String reason,
+    bool logSignIn = true,
   }) async {
     _currentUser = user;
     _cloudSignedIn = true;
@@ -382,7 +437,6 @@ class SahibController extends ChangeNotifier {
         user.role.canViewAllLocations || user.assignedLocationIds.isEmpty
             ? null
             : user.assignedLocationIds.first;
-    // Clear offline demo seed records so a clean Firestore starts empty.
     _locations = [];
     _suppliers = [];
     _rawMaterials = [];
@@ -395,21 +449,57 @@ class SahibController extends ChangeNotifier {
     _numberSeries = Map.of(SeedData.defaultNumberSeries);
     await syncFromCloud();
     await _startLiveListeners(user);
-    _appendAudit(
-      module: StockModule.system,
-      locationId: 'all',
-      action: 'USER_SIGNED_IN',
-      targetName: user.email,
-      beforeValue: '-',
-      afterValue: 'Active (${user.role.label})',
-      reason: reason,
-    );
+    if (logSignIn) {
+      _appendAudit(
+        module: StockModule.system,
+        locationId: 'all',
+        action: 'USER_SIGNED_IN',
+        targetName: user.email,
+        beforeValue: '-',
+        afterValue: 'Active (${user.role.label})',
+        reason: reason,
+      );
+    }
     notifyListeners();
   }
 
   Future<void> _startLiveListeners(AppUser user) async {
     await FirebaseSyncService.instance.startRealtimeListeners(
       user: user,
+      onSelfUser: (updated) {
+        if (!_cloudSignedIn) return;
+        if (updated.role == UserRole.storekeeper &&
+            updated.assignedLocationIds.isEmpty) {
+          _authNotice =
+              'Your access has been updated. Ask your Admin to assign your Material Centres.';
+          signOut();
+          return;
+        }
+        final prev = _currentUser;
+        final prevLocs = (prev?.assignedLocationIds ?? const []).join(',');
+        final nextLocs = updated.assignedLocationIds.join(',');
+        final accessChanged = prev == null ||
+            prev.role != updated.role ||
+            prevLocs != nextLocs;
+        _currentUser = updated;
+        if (!updated.role.canViewAllLocations &&
+            _selectedLocationId != null &&
+            !updated.assignedLocationIds.contains(_selectedLocationId)) {
+          _selectedLocationId = updated.assignedLocationIds.isEmpty
+              ? null
+              : updated.assignedLocationIds.first;
+        }
+        if (accessChanged) {
+          syncFromCloud();
+          _startLiveListeners(updated);
+        }
+        notifyListeners();
+      },
+      onSelfUserRemoved: () {
+        if (!_cloudSignedIn) return;
+        _authNotice = 'Your account was removed by an Admin.';
+        signOut();
+      },
       onLocations: (list) {
         _locations = list;
         _lastSyncedAt = DateTime.now();
@@ -505,22 +595,6 @@ class SahibController extends ChangeNotifier {
     return null;
   }
 
-  Future<String?> seedCloudMasterData() async {
-    if (_currentUser?.role != UserRole.admin) {
-      return 'Only Admin can seed initial cloud data.';
-    }
-    final err = await FirebaseSyncService.instance.seedInitialMasterData(
-      locations: SeedData.locations,
-      suppliers: SeedData.suppliers,
-      rawMaterials: SeedData.rawMaterials,
-      bulkItems: SeedData.bulkItems,
-      numberSeries: SeedData.defaultNumberSeries.values.toList(),
-    );
-    if (err != null) return err;
-    await syncFromCloud();
-    return null;
-  }
-
   void signOut() {
     final wasCloud = _cloudSignedIn;
     final user = _currentUser;
@@ -537,7 +611,8 @@ class SahibController extends ChangeNotifier {
     }
     if (wasCloud) {
       FirebaseSyncService.instance.signOut();
-      // Restore offline demo seed data for the Login screen demo chips.
+    }
+    if (useDemoData) {
       _locations = List.of(SeedData.locations);
       _suppliers = List.of(SeedData.suppliers);
       _numberSeries = Map.of(SeedData.defaultNumberSeries);
@@ -548,8 +623,19 @@ class SahibController extends ChangeNotifier {
       _documents = List.of(SeedData.documents);
       _approvals = List.of(SeedData.approvals);
       _auditLogs = List.of(SeedData.auditLogs);
-      _lastSyncedAt = null;
+    } else {
+      _locations = [];
+      _suppliers = [];
+      _numberSeries = Map.of(SeedData.defaultNumberSeries);
+      _users = [];
+      _rawMaterials = [];
+      _bulkItems = [];
+      _movements = [];
+      _documents = [];
+      _approvals = [];
+      _auditLogs = [];
     }
+    _lastSyncedAt = null;
     _cloudSignedIn = false;
     _currentUser = null;
     _selectedLocationId = null;
@@ -2560,8 +2646,8 @@ class SahibController extends ChangeNotifier {
         return 'Cannot demote the last Admin account.';
       }
     }
-    final locations = assignedLocationIds.isEmpty
-        ? _locations.map((l) => l.id).toList()
+    final locations = assignedLocationIds.isEmpty && role.canViewAllLocations
+        ? const <String>[]
         : List<String>.from(assignedLocationIds);
 
     final updated = old.copyWith(
@@ -2576,6 +2662,9 @@ class SahibController extends ChangeNotifier {
     _users[idx] = updated;
     if (_currentUser?.id == id) {
       _currentUser = updated;
+    }
+    if (_cloudSignedIn) {
+      FirebaseSyncService.instance.upsertUserProfile(updated);
     }
     _appendAudit(
       module: StockModule.system,
@@ -2605,6 +2694,9 @@ class SahibController extends ChangeNotifier {
       }
     }
     _users.removeWhere((u) => u.id == target.id);
+    if (_cloudSignedIn) {
+      FirebaseSyncService.instance.deleteUserProfile(target.id);
+    }
     _appendAudit(
       module: StockModule.system,
       locationId: 'all',

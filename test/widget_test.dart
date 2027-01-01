@@ -2,10 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sahib_stock/app.dart';
 import 'package:sahib_stock/core/services/app_updater_service.dart';
+import 'package:sahib_stock/core/theme/sahib_theme.dart';
 import 'package:sahib_stock/core/utils/responsive.dart';
 import 'package:sahib_stock/core/utils/stock_calculator.dart';
 import 'package:sahib_stock/models/app_models.dart';
 import 'package:sahib_stock/models/enums.dart';
+import 'package:sahib_stock/screens/home_shell.dart';
 import 'package:sahib_stock/state/sahib_controller.dart';
 
 void main() {
@@ -161,7 +163,7 @@ void main() {
 
   group('Multi-Item Documents', () {
     test('postMrnDocument handles multiple items atomically', () {
-      final ctrl = SahibController();
+      final ctrl = SahibController(useDemoData: true);
       expect(
         ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
         isNull,
@@ -214,7 +216,7 @@ void main() {
     });
 
     test('postTransferDocument transfers multiple items atomically', () {
-      final ctrl = SahibController();
+      final ctrl = SahibController(useDemoData: true);
       expect(
         ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
         isNull,
@@ -267,7 +269,7 @@ void main() {
 
     test('postProductionIssueDocument deducts multiple items strictly for production',
         () {
-      final ctrl = SahibController();
+      final ctrl = SahibController(useDemoData: true);
       expect(
         ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
         isNull,
@@ -324,11 +326,19 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(const SahibApp());
-    await tester.pumpAndSettle();
+    final ctrl = SahibController(useDemoData: true);
+    ctrl.signIn(email: 'admin@sahib.com', password: 'password123');
+    addTearDown(ctrl.dispose);
 
-    // 1. Login
-    await tester.tap(find.text('Sign In'));
+    await tester.pumpWidget(
+      SahibScope(
+        controller: ctrl,
+        child: MaterialApp(
+          theme: SahibTheme.buildLight(AccentPreset.royalBlue),
+          home: const HomeShell(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
@@ -445,7 +455,7 @@ void main() {
 
   group('Suppliers, Number Series & Auth UI', () {
     test('Supplier CRUD logs audit trail and prevents duplicate name', () {
-      final ctrl = SahibController();
+      final ctrl = SahibController(useDemoData: true);
       expect(
         ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
         isNull,
@@ -485,7 +495,7 @@ void main() {
     });
 
     test('Number series auto-generates and increments sequence on save', () {
-      final ctrl = SahibController();
+      final ctrl = SahibController(useDemoData: true);
       expect(
         ctrl.signIn(email: 'admin@sahib.com', password: 'password123'),
         isNull,
@@ -514,10 +524,27 @@ void main() {
       expect(ctrl.nextRawBatch(), isNot(firstBatch));
     });
 
+    test('Production controller starts empty without demo accounts or seed data',
+        () {
+      final ctrl = SahibController();
+      expect(ctrl.useDemoData, isFalse);
+      expect(ctrl.demoUsers, isEmpty);
+      expect(ctrl.allSuppliers, isEmpty);
+      expect(ctrl.rawMaterials, isEmpty);
+      expect(ctrl.bulkItems, isEmpty);
+      expect(ctrl.documents, isEmpty);
+      expect(ctrl.movements, isEmpty);
+      expect(ctrl.approvals, isEmpty);
+      expect(ctrl.auditLogs, isEmpty);
+      ctrl.dispose();
+    });
+
     testWidgets('Login screen exposes Create Account and Forgot Password',
         (tester) async {
       await tester.pumpWidget(const SahibApp());
       await tester.pumpAndSettle();
+      expect(find.textContaining('Demo Accounts'), findsNothing);
+      expect(find.text('admin@sahib.com'), findsNothing);
       expect(find.text('Forgot Password?'), findsOneWidget);
       expect(find.text('Create Account'), findsOneWidget);
       await tester.tap(find.text('Create Account'));

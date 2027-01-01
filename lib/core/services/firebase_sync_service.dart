@@ -44,7 +44,8 @@ class FirebaseSyncService {
   FirebaseFirestore? _db;
   FirebaseAuth? _auth;
   final List<StreamSubscription<QuerySnapshot<Map<String, dynamic>>>> _subs = [];
-  bool get isListening => _subs.isNotEmpty;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _selfUserSub;
+  bool get isListening => _subs.isNotEmpty || _selfUserSub != null;
 
   String? lastError;
 
@@ -72,6 +73,50 @@ class FirebaseSyncService {
       _initialized = false;
       lastError = e.toString();
       return false;
+    }
+  }
+
+  /// Restores an already persisted Firebase Auth session on app launch.
+  /// Returns `user: null, error: null` when no session is stored.
+  Future<({AppUser? user, String? error})> restoreCurrentUser() async {
+    if (!_initialized || _auth == null || _db == null) {
+      return (user: null, error: null);
+    }
+    final fbUser = _auth!.currentUser;
+    if (fbUser == null) {
+      return (user: null, error: null);
+    }
+    try {
+      return await _resolveUserProfile(fbUser);
+    } on FirebaseAuthException catch (e) {
+      return (user: null, error: _friendlyAuthError(e));
+    } on FirebaseException catch (e) {
+      // Fallback to Firestore offline cache when launching without network.
+      try {
+        final cached = await _db!
+            .collection('users')
+            .doc(fbUser.uid)
+            .get(const GetOptions(source: Source.cache));
+        if (cached.exists && cached.data() != null) {
+          final user = _userFromMap(cached.data()!);
+          if (user.role == UserRole.storekeeper &&
+              user.assignedLocationIds.isEmpty) {
+            await _auth!.signOut();
+            return (
+              user: null,
+              error:
+                  'Ask your Admin to assign your Material Centres before signing in.',
+            );
+          }
+          lastError = e.message ?? e.code;
+          return (user: user, error: null);
+        }
+      } catch (_) {}
+      lastError = e.message ?? e.code;
+      return (user: null, error: 'Database error: ${e.message ?? e.code}');
+    } catch (e) {
+      lastError = e.toString();
+      return (user: null, error: e.toString());
     }
   }
 
@@ -137,8 +182,18 @@ class FirebaseSyncService {
     final snap = await docRef.get();
 
     if (snap.exists && snap.data() != null) {
+      final user = _userFromMap(snap.data()!);
+      if (user.role == UserRole.storekeeper &&
+          user.assignedLocationIds.isEmpty) {
+        await _auth!.signOut();
+        return (
+          user: null,
+          error:
+              'Your account is pending access. Ask your Admin to assign your Material Centres before signing in.',
+        );
+      }
       lastError = null;
-      return (user: _userFromMap(snap.data()!), error: null);
+      return (user: user, error: null);
     }
 
     final isBootstrap = (fbUser.email ?? '').toLowerCase() ==
@@ -198,6 +253,7 @@ class FirebaseSyncService {
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await _auth!.signOut();
     return (
       user: null,
       error:
@@ -252,16 +308,45 @@ class FirebaseSyncService {
   }
 
   Future<void> stopRealtimeListeners() async {
+    await _selfUserSub?.cancel();
+    _selfUserSub = null;
     for (final sub in _subs) {
       await sub.cancel();
     }
     _subs.clear();
   }
 
+  Query<Map<String, dynamic>> _locationScopedQuery(
+    FirebaseFirestore db,
+    String collection,
+    AppUser user,
+  ) {
+    final col = db.collection(collection);
+    if (user.role == UserRole.storekeeper &&
+        user.assignedLocationIds.isNotEmpty &&
+        user.assignedLocationIds.length <= 30) {
+      return col.where('locationId', whereIn: user.assignedLocationIds);
+    }
+    return col;
+  }
+
+  Query<Map<String, dynamic>> _auditLogScopedQuery(
+    FirebaseFirestore db,
+    AppUser user,
+  ) {
+    final col = db.collection('audit_logs');
+    if (user.role == UserRole.storekeeper) {
+      return col.where('userId', isEqualTo: user.id);
+    }
+    return col;
+  }
+
   /// Subscribes to live Firestore `.snapshots()` across all collections so changes on
   /// any phone update the UI immediately without tapping Sync Now.
   Future<void> startRealtimeListeners({
     required AppUser user,
+    void Function(AppUser)? onSelfUser,
+    void Function()? onSelfUserRemoved,
     void Function(List<StockLocation>)? onLocations,
     void Function(List<Supplier>)? onSuppliers,
     void Function(List<RawMaterialItem>)? onRawMaterials,
@@ -279,6 +364,19 @@ class FirebaseSyncService {
 
     void onErr(Object e) {
       lastError = e is FirebaseException ? (e.message ?? e.code) : e.toString();
+    }
+
+    if (onSelfUser != null || onSelfUserRemoved != null) {
+      _selfUserSub = db.collection('users').doc(user.id).snapshots().listen(
+            (doc) {
+              if (!doc.exists || doc.data() == null) {
+                onSelfUserRemoved?.call();
+                return;
+              }
+              onSelfUser?.call(_userFromMap(doc.data()!));
+            },
+            onError: onErr,
+          );
     }
 
     if (onLocations != null) {
@@ -303,7 +401,7 @@ class FirebaseSyncService {
     }
     if (onRawMaterials != null) {
       _subs.add(
-        db.collection('raw_materials').snapshots().listen(
+        _locationScopedQuery(db, 'raw_materials', user).snapshots().listen(
               (s) => onRawMaterials(
                 s.docs.map((d) => _rawMaterialFromMap(d.data())).toList(),
               ),
@@ -313,7 +411,7 @@ class FirebaseSyncService {
     }
     if (onBulkItems != null) {
       _subs.add(
-        db.collection('bulk_items').snapshots().listen(
+        _locationScopedQuery(db, 'bulk_items', user).snapshots().listen(
               (s) => onBulkItems(
                 s.docs.map((d) => _bulkItemFromMap(d.data())).toList(),
               ),
@@ -323,7 +421,7 @@ class FirebaseSyncService {
     }
     if (onDocuments != null) {
       _subs.add(
-        db.collection('documents').snapshots().listen(
+        _locationScopedQuery(db, 'documents', user).snapshots().listen(
               (s) => onDocuments(
                 s.docs.map((d) => _documentFromMap(d.data())).toList(),
               ),
@@ -341,7 +439,9 @@ class FirebaseSyncService {
       }
 
       _subs.add(
-        db.collection('raw_material_movements').snapshots().listen(
+        _locationScopedQuery(db, 'raw_material_movements', user)
+            .snapshots()
+            .listen(
               (s) {
                 rmMvs = s.docs.map((d) => _movementFromMap(d.data())).toList();
                 emit();
@@ -350,7 +450,7 @@ class FirebaseSyncService {
             ),
       );
       _subs.add(
-        db.collection('bulk_movements').snapshots().listen(
+        _locationScopedQuery(db, 'bulk_movements', user).snapshots().listen(
               (s) {
                 bkMvs = s.docs.map((d) => _movementFromMap(d.data())).toList();
                 emit();
@@ -361,7 +461,7 @@ class FirebaseSyncService {
     }
     if (onApprovals != null) {
       _subs.add(
-        db.collection('approvals').snapshots().listen(
+        _locationScopedQuery(db, 'approvals', user).snapshots().listen(
               (s) => onApprovals(
                 s.docs.map((d) => _approvalFromMap(d.data())).toList(),
               ),
@@ -386,7 +486,7 @@ class FirebaseSyncService {
     }
     if (onAuditLogs != null) {
       _subs.add(
-        db.collection('audit_logs').snapshots().listen(
+        _auditLogScopedQuery(db, user).snapshots().listen(
               (s) => onAuditLogs(
                 s.docs.map((d) => _auditLogFromMap(d.data())).toList(),
               ),
@@ -429,13 +529,16 @@ class FirebaseSyncService {
       final supSnap = await db.collection('suppliers').get();
       final seriesSnap = await db.collection('number_series').get();
 
-      final rmSnap = await db.collection('raw_materials').get();
-      final bkSnap = await db.collection('bulk_items').get();
-      final docSnap = await db.collection('documents').get();
-      final rmMvSnap = await db.collection('raw_material_movements').get();
-      final bkMvSnap = await db.collection('bulk_movements').get();
-      final apSnap = await db.collection('approvals').get();
-      final logSnap = await db.collection('audit_logs').get();
+      final rmSnap =
+          await _locationScopedQuery(db, 'raw_materials', user).get();
+      final bkSnap = await _locationScopedQuery(db, 'bulk_items', user).get();
+      final docSnap = await _locationScopedQuery(db, 'documents', user).get();
+      final rmMvSnap =
+          await _locationScopedQuery(db, 'raw_material_movements', user).get();
+      final bkMvSnap =
+          await _locationScopedQuery(db, 'bulk_movements', user).get();
+      final apSnap = await _locationScopedQuery(db, 'approvals', user).get();
+      final logSnap = await _auditLogScopedQuery(db, user).get();
 
       final users = <AppUser>[];
       if (user.role == UserRole.admin) {
@@ -596,6 +699,33 @@ class FirebaseSyncService {
           'timestamp': FieldValue.serverTimestamp(),
         }),
       );
+
+  Future<void> updateMyDisplayName(String newName) => _safeRun(() async {
+        final uid = currentUid;
+        if (uid == null) return;
+        await _db!.collection('users').doc(uid).update({
+          'name': newName.trim(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+        await _auth?.currentUser?.updateDisplayName(newName.trim());
+      });
+
+  Future<void> upsertUserProfile(AppUser user) => _safeRun(
+        () => _db!.collection('users').doc(user.id).set(
+          {
+            'uid': user.id,
+            'name': user.name,
+            'email': user.email,
+            'role': user.role.name,
+            'assignedLocationIds': user.assignedLocationIds,
+            'updatedAt': FieldValue.serverTimestamp(),
+          },
+          SetOptions(merge: true),
+        ),
+      );
+
+  Future<void> deleteUserProfile(String uid) =>
+      _safeRun(() => _db!.collection('users').doc(uid).delete());
 
   Future<void> commitDocumentAndMovements({
     required StockDocument document,

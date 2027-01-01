@@ -564,8 +564,8 @@ class _SettingsProfileScreenState extends State<SettingsProfileScreen> {
             subtitle: ctrl.isCloudSignedIn
                 ? 'Live sync active with ${ctrl.cloudDatabaseId}'
                 : ctrl.isFirebaseReady
-                    ? 'Connected to ${ctrl.cloudProjectId} (Demo session active)'
-                    : 'Running in offline demo mode',
+                    ? 'Ready to connect to ${ctrl.cloudProjectId}'
+                    : 'Cloud connection unavailable',
             icon: Icons.cloud_done_outlined,
             accentColor: ctrl.isCloudSignedIn ? pal.success : pal.primary,
             children: [
@@ -578,7 +578,7 @@ class _SettingsProfileScreenState extends State<SettingsProfileScreen> {
                         ? 'Live Sync'
                         : ctrl.isFirebaseReady
                             ? 'Firebase Ready'
-                            : 'Demo Mode',
+                            : 'Offline',
                     backgroundColor: ctrl.isCloudSignedIn
                         ? pal.successSoft
                         : pal.primarySoft,
@@ -618,51 +618,26 @@ class _SettingsProfileScreenState extends State<SettingsProfileScreen> {
               ],
               if (ctrl.isCloudSignedIn) ...[
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () async {
-                          final err = await ctrl.syncFromCloud();
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                err ?? 'Synced latest data from ${ctrl.cloudDatabaseId}.',
-                              ),
-                              backgroundColor:
-                                  err != null ? pal.danger : pal.success,
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.sync_rounded, size: 17),
-                        label: const Text('Sync Now'),
-                      ),
-                    ),
-                    if (user.role == UserRole.admin) ...[
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton.tonalIcon(
-                          onPressed: () async {
-                            final err = await ctrl.seedCloudMasterData();
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  err ??
-                                      'Uploaded initial centres, suppliers, stock & series to Firestore.',
-                                ),
-                                backgroundColor:
-                                    err != null ? pal.danger : pal.success,
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.upload_outlined, size: 17),
-                          label: const Text('Seed Data'),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final err = await ctrl.syncFromCloud();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            err ??
+                                'Synced latest data from ${ctrl.cloudDatabaseId}.',
+                          ),
+                          backgroundColor:
+                              err != null ? pal.danger : pal.success,
                         ),
-                      ),
-                    ],
-                  ],
+                      );
+                    },
+                    icon: const Icon(Icons.sync_rounded, size: 17),
+                    label: const Text('Sync Now'),
+                  ),
                 ),
               ],
             ],

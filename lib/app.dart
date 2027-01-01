@@ -19,6 +19,7 @@ class _SahibAppState extends State<SahibApp> {
   void initState() {
     super.initState();
     _controller.loadPreferences();
+    _controller.restoreSession();
   }
 
   @override
@@ -49,11 +50,59 @@ class _SahibAppState extends State<SahibApp> {
                 child: child ?? const SizedBox.shrink(),
               );
             },
-            home: _controller.isAuthenticated
-                ? const HomeShell()
-                : const LoginScreen(),
+            home: _controller.isRestoringSession
+                ? const _SessionRestoreSplash()
+                : _controller.isAuthenticated
+                    ? const HomeShell()
+                    : const LoginScreen(),
           );
         },
+      ),
+    );
+  }
+}
+
+class _SessionRestoreSplash extends StatelessWidget {
+  const _SessionRestoreSplash();
+
+  @override
+  Widget build(BuildContext context) {
+    final pal = context.palette;
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: pal.primarySoft,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Icon(
+                Icons.science_rounded,
+                size: 30,
+                color: pal.primary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Sahib Stock',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: pal.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 18),
+            const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+          ],
+        ),
       ),
     );
   }
